@@ -37,7 +37,7 @@ async function createWindow(): Promise<void> {
     await mainWindow.loadURL('http://localhost:5173');
     mainWindow.webContents.openDevTools();
   } else {
-    await mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'));
+    await mainWindow.loadFile(path.join(app.getAppPath(), 'dist/index.html'));
   }
 
   mainWindow.on('closed', () => {
