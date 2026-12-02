@@ -1,21 +1,48 @@
 import { useState, useEffect } from 'react';
-import { Database, Download, Upload, AlertTriangle } from 'lucide-react';
+import { Database, Download, Upload, AlertTriangle, FolderOpen, HardDrive } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { useApp } from '../../context/AppContext';
 import { PageHeader, LoadingSpinner } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/Modal';
 import { formatDateTime, apiCall } from '../../utils/helpers';
 
+interface StorageInfo {
+  databasePath: string;
+  uploadsPath: string;
+  backupsPath: string;
+}
+
 export default function BackupPage() {
   const { success, error: showError } = useToast();
+  const { refreshSettings } = useApp();
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
   const [restorePath, setRestorePath] = useState('');
   const [auditLogs, setAuditLogs] = useState<Record<string, unknown>[]>([]);
+  const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => { loadAudit(); }, []);
+  useEffect(() => {
+    loadAudit();
+    loadStorageInfo();
+  }, []);
+
+  const loadStorageInfo = async () => {
+    try {
+      const info = await apiCall<StorageInfo>(() => window.api.backup.getStorageInfo());
+      setStorageInfo(info);
+    } catch { /* ignore */ }
+  };
+
+  const handleOpenFolder = async (folderPath: string) => {
+    try {
+      await apiCall(() => window.api.backup.openFolder(folderPath));
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to open folder');
+    }
+  };
 
   const loadAudit = async () => {
     try {
@@ -54,7 +81,9 @@ export default function BackupPage() {
     setRestoring(true);
     try {
       await apiCall(() => window.api.backup.restore(restorePath));
-      success('Database restored successfully. Please restart the application.');
+      await refreshSettings();
+      await Promise.all([loadAudit(), loadStorageInfo()]);
+      success('Database restored successfully! All data is now loaded from the backup.');
       setShowRestoreConfirm(false);
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Restore failed');
@@ -77,7 +106,7 @@ export default function BackupPage() {
             </div>
           </div>
           <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-            Creates a file named <code className="bg-gray-100 dark:bg-gray-800 px-1 rounded">school-backup-YYYY-MM-DD.db</code>
+            Creates a timestamped file named <code className="bg-gray-100 dark:bg-gray-800 px-1 rounded">school-backup-YYYY-MM-DD_HH-mm-ss.db</code>
           </p>
           <Button onClick={handleBackup} loading={backingUp}><Database className="w-4 h-4" /> Backup Database</Button>
         </div>
@@ -97,6 +126,45 @@ export default function BackupPage() {
           <Button variant="secondary" onClick={handleSelectRestore}><Upload className="w-4 h-4" /> Select Backup File</Button>
         </div>
       </div>
+
+      {storageInfo && (
+        <div className="card p-5 mb-6">
+          <div className="flex items-center gap-2.5 mb-3">
+            <HardDrive className="w-5 h-5 text-primary-600" />
+            <div>
+              <h3 className="font-semibold">Local Device Storage Locations</h3>
+              <p className="text-xs text-gray-500">All admissions, student data, photos, documents, and backups are saved locally on this device.</p>
+            </div>
+          </div>
+          <div className="space-y-2.5">
+            {[
+              { label: 'Database File (SQLite)', path: storageInfo.databasePath },
+              { label: 'Photos & Documents Folder', path: storageInfo.uploadsPath },
+              { label: 'Backups Folder (auto-backup & manual)', path: storageInfo.backupsPath },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-800"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{item.label}</p>
+                  <p className="text-xs font-mono text-gray-800 dark:text-gray-200 truncate" title={item.path}>
+                    {item.path}
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleOpenFolder(item.path)}
+                  className="flex-shrink-0"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" /> Open Folder
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="card p-5">
         <h3 className="font-semibold mb-4">Recent Backup Activity</h3>

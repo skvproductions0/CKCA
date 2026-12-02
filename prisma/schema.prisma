@@ -154,14 +154,14 @@ model GradingRule {
 
   school School? @relation(fields: [schoolId], references: [id])
 
-  @@unique([grade])
+  @@unique([schoolId, grade])
   @@index([schoolId])
 }
 
 model FeeCategory {
   id          String   @id @default(uuid())
   schoolId    String?
-  name        String   @unique
+  name        String
   description String?
   isActive    Boolean  @default(true)
   sortOrder   Int      @default(0)
@@ -172,6 +172,7 @@ model FeeCategory {
   feeStructureItems FeeStructureItem[]
   feePayments       FeePayment[]
 
+  @@unique([schoolId, name])
   @@index([schoolId])
 }
 

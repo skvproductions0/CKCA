@@ -1,26 +1,31 @@
 import { useState, useEffect } from 'react';
-import { Save } from 'lucide-react';
+import { Save, Award, Download } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
-import { PageHeader, LoadingSpinner } from '../../components/ui/Common';
+import { PageHeader, LoadingSpinner, Badge } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { Select } from '../../components/ui/Select';
 import { Input } from '../../components/ui/Input';
+import { Modal } from '../../components/ui/Modal';
 import { apiCall } from '../../utils/helpers';
+import { generateReportCardPDF } from '../../utils/pdf';
 
 export default function ResultsPage() {
-  const { academicYear } = useApp();
+  const { academicYear, schoolSettings } = useApp();
   const { success, error: showError } = useToast();
   const [classes, setClasses] = useState<{ id: string; name: string; sections: { id: string; name: string }[] }[]>([]);
-  const [exams, setExams] = useState<{ id: string; name: string }[]>([]);
+  const [exams, setExams] = useState<{ id: string; name: string; classId?: string }[]>([]);
   const [subjects, setSubjects] = useState<{ id: string; name: string; maxMarks: number }[]>([]);
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedSection, setSelectedSection] = useState('');
   const [selectedExam, setSelectedExam] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('');
-  const [records, setRecords] = useState<{ student: { id: string; name: string; rollNumber: string }; marks: string; maxMarks: number }[]>([]);
+  const [records, setRecords] = useState<{ student: { id: string; name: string; rollNumber: string; admissionNumber?: string }; marks: string; maxMarks: number }[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showRankings, setShowRankings] = useState(false);
+  const [rankings, setRankings] = useState<{ rank: number; student: { id: string; name: string; rollNumber?: string; admissionNumber?: string }; totalObtained: number; totalMax: number; percentage: number }[]>([]);
+  const [loadingRankings, setLoadingRankings] = useState(false);
 
   useEffect(() => { loadClasses(); }, []);
   useEffect(() => { if (academicYear?.id) loadExams(); }, [academicYear?.id]);
@@ -28,18 +33,30 @@ export default function ResultsPage() {
   useEffect(() => { if (selectedExam && selectedSubject) loadResults(); }, [selectedExam, selectedSubject, selectedSection]);
 
   const loadClasses = async () => {
-    const data = await apiCall(() => window.api.classes.list());
-    setClasses(data as typeof classes);
+    try {
+      const data = await apiCall(() => window.api.classes.list());
+      setClasses(data as typeof classes);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to load classes');
+    }
   };
 
   const loadExams = async () => {
-    const data = await apiCall(() => window.api.exams.list(academicYear?.id));
-    setExams(data as typeof exams);
+    try {
+      const data = await apiCall(() => window.api.exams.list(academicYear?.id));
+      setExams(data as typeof exams);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to load exams');
+    }
   };
 
   const loadSubjects = async () => {
-    const data = await apiCall(() => window.api.subjects.list(selectedClass));
-    setSubjects(data as typeof subjects);
+    try {
+      const data = await apiCall(() => window.api.subjects.list(selectedClass));
+      setSubjects(data as typeof subjects);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to load subjects');
+    }
   };
 
   const loadResults = async () => {
@@ -94,11 +111,62 @@ export default function ResultsPage() {
     }
   };
 
+  const handleViewRankings = async () => {
+    if (!selectedExam) {
+      showError('Please select an exam first.');
+      return;
+    }
+    setShowRankings(true);
+    setLoadingRankings(true);
+    try {
+      const data = (await apiCall(() =>
+        window.api.results.getRankings(selectedExam, selectedSection || undefined)
+      )) as typeof rankings;
+      setRankings(data || []);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to load rankings');
+    } finally {
+      setLoadingRankings(false);
+    }
+  };
+
+  const handleDownloadReportCard = async (studentId: string) => {
+    if (!selectedExam) return;
+    try {
+      const [stu, res, att] = await Promise.all([
+        apiCall(() => window.api.students.get(studentId)),
+        apiCall(() => window.api.results.getStudent(studentId, selectedExam)),
+        apiCall(() => window.api.students.getAttendance(studentId, academicYear?.id)),
+      ]);
+      const resData = res as { results: Record<string, unknown>[]; summary?: Record<string, unknown> };
+      await generateReportCardPDF(
+        stu as Record<string, unknown>,
+        resData.results || [],
+        resData.summary || {},
+        (att as Record<string, number>) || {},
+        schoolSettings as Record<string, string>
+      );
+      success('Report card PDF generated');
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to generate report card');
+    }
+  };
+
   const selectedClassData = classes.find(c => c.id === selectedClass);
 
   return (
     <div>
-      <PageHeader title="Results" subtitle="Enter and manage examination results" />
+      <PageHeader
+        title="Results"
+        subtitle="Enter marks, view class rankings, and export report cards"
+        actions={
+          selectedExam ? (
+            <Button variant="secondary" onClick={handleViewRankings}>
+              <Award className="w-4 h-4 mr-1.5" /> View Class Rankings
+            </Button>
+          ) : undefined
+        }
+      />
 
       <div className="card p-4 mb-6">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -119,6 +187,7 @@ export default function ResultsPage() {
                   <th className="text-left p-4">Student Name</th>
                   <th className="text-left p-4 w-32">Marks</th>
                   <th className="text-left p-4 w-24">Max</th>
+                  <th className="text-right p-4 w-36">Report Card</th>
                 </tr>
               </thead>
               <tbody>
@@ -137,6 +206,15 @@ export default function ResultsPage() {
                       />
                     </td>
                     <td className="p-4 text-gray-500">{r.maxMarks}</td>
+                    <td className="p-4 text-right">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleDownloadReportCard(r.student.id)}
+                      >
+                        <Download className="w-3.5 h-3.5 mr-1" /> PDF
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -147,6 +225,43 @@ export default function ResultsPage() {
           </div>
         </div>
       )}
+
+      <Modal isOpen={showRankings} onClose={() => setShowRankings(false)} title="Class Rankings" size="lg">
+        {loadingRankings ? (
+          <LoadingSpinner />
+        ) : rankings.length === 0 ? (
+          <p className="text-sm text-gray-500 py-6 text-center">No results recorded yet for this exam (or ranking is disabled in settings).</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 dark:bg-gray-800">
+                <tr>
+                  <th className="text-left p-3">Rank</th>
+                  <th className="text-left p-3">Student</th>
+                  <th className="text-right p-3">Marks</th>
+                  <th className="text-right p-3">%</th>
+                  <th className="text-right p-3">Report Card</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rankings.map((row) => (
+                  <tr key={row.student.id} className="border-t border-gray-100 dark:border-gray-800">
+                    <td className="p-3 font-bold"><Badge variant={row.rank <= 3 ? 'success' : 'info'}>#{row.rank}</Badge></td>
+                    <td className="p-3 font-medium">{row.student.name}</td>
+                    <td className="p-3 text-right">{row.totalObtained}/{row.totalMax}</td>
+                    <td className="p-3 text-right font-semibold">{row.percentage}%</td>
+                    <td className="p-3 text-right">
+                      <Button size="sm" variant="secondary" onClick={() => handleDownloadReportCard(row.student.id)}>
+                        <Download className="w-3.5 h-3.5 mr-1" /> PDF
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { Plus, CheckCircle2, TrendingUp, Sparkles, ArrowRight } from 'lucide-react';
+import { Plus, CheckCircle2, TrendingUp, Sparkles, ArrowRight, Edit, Save, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, Badge } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
 import { Modal } from '../../components/ui/Modal';
 import { ROLE_LABELS, ROLE_PERMISSIONS, formatDate, formatCurrency, apiCall } from '../../utils/helpers';
 import { RolloverPreviewResult } from '../../types';
@@ -61,6 +62,24 @@ export default function SettingsPage() {
   const [executingRollover, setExecutingRollover] = useState(false);
   const [studentOverrides, setStudentOverrides] = useState<Record<string, 'PROMOTE' | 'RETAIN' | 'GRADUATE' | 'SKIP'>>({});
 
+  // User Management state
+  const [showUserModal, setShowUserModal] = useState(false);
+  const [editUserId, setEditUserId] = useState<string | null>(null);
+  const [savingUser, setSavingUser] = useState(false);
+  const [userForm, setUserForm] = useState({
+    username: '',
+    email: '',
+    fullName: '',
+    role: 'TEACHER',
+    password: '',
+    isActive: true,
+  });
+
+  // Grading edit state
+  const [editingGrading, setEditingGrading] = useState(false);
+  const [savingGrading, setSavingGrading] = useState(false);
+  const [gradingDraft, setGradingDraft] = useState<{ grade: string; minPercent: string; maxPercent: string; sortOrder: number }[]>([]);
+
   useEffect(() => {
     if (schoolSettings) {
       setForm({
@@ -99,9 +118,106 @@ export default function SettingsPage() {
     setLoading(true);
     try {
       const data = await apiCall(() => window.api.grading.list());
-      setGrading(data as Record<string, unknown>[]);
+      const list = (data as Record<string, unknown>[]) || [];
+      setGrading(list);
+      setGradingDraft(
+        list.map((g, idx) => ({
+          grade: String(g.grade || ''),
+          minPercent: String(g.minPercent ?? 0),
+          maxPercent: String(g.maxPercent ?? 100),
+          sortOrder: Number(g.sortOrder ?? idx + 1),
+        }))
+      );
     } catch { /* ignore */ }
     finally { setLoading(false); }
+  };
+
+  const openAddUserModal = () => {
+    setEditUserId(null);
+    setUserForm({ username: '', email: '', fullName: '', role: 'TEACHER', password: '', isActive: true });
+    setShowUserModal(true);
+  };
+
+  const openEditUserModal = (u: Record<string, unknown>) => {
+    setEditUserId(u.id as string);
+    setUserForm({
+      username: (u.username as string) || '',
+      email: (u.email as string) || '',
+      fullName: (u.fullName as string) || '',
+      role: (u.role as string) || 'TEACHER',
+      password: '',
+      isActive: Boolean(u.isActive),
+    });
+    setShowUserModal(true);
+  };
+
+  const handleSaveUser = async () => {
+    if (!userForm.fullName.trim() || !userForm.email.trim()) {
+      showError('Full Name and Email are required.');
+      return;
+    }
+    if (!editUserId && (!userForm.username.trim() || !userForm.password || userForm.password.length < 6)) {
+      showError('Username and Password (min 6 characters) are required.');
+      return;
+    }
+    setSavingUser(true);
+    try {
+      if (editUserId) {
+        await apiCall(() =>
+          window.api.settings.updateUser(editUserId, {
+            fullName: userForm.fullName.trim(),
+            email: userForm.email.trim(),
+            role: userForm.role,
+            isActive: userForm.isActive,
+            ...(userForm.password.trim() ? { password: userForm.password.trim() } : {}),
+          })
+        );
+        success('User updated successfully');
+      } else {
+        await apiCall(() =>
+          window.api.auth.createUser({
+            username: userForm.username.trim(),
+            email: userForm.email.trim(),
+            fullName: userForm.fullName.trim(),
+            role: userForm.role,
+            password: userForm.password,
+          })
+        );
+        success('User created successfully');
+      }
+      setShowUserModal(false);
+      loadUsers();
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to save user');
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleSaveGrading = async () => {
+    const cleaned = gradingDraft
+      .filter((g) => g.grade.trim())
+      .map((g, i) => ({
+        grade: g.grade.trim(),
+        minPercent: Number(g.minPercent) || 0,
+        maxPercent: Number(g.maxPercent) || 0,
+        sortOrder: i + 1,
+      }));
+    if (cleaned.length === 0) {
+      showError('Add at least one grading rule.');
+      return;
+    }
+    setSavingGrading(true);
+    try {
+      await apiCall(() => window.api.grading.update(cleaned));
+      success('Grading rules updated');
+      setEditingGrading(false);
+      loadGrading();
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to update grading rules');
+    } finally {
+      setSavingGrading(false);
+    }
   };
 
   const handleSaveSchool = async () => {
@@ -324,45 +440,153 @@ export default function SettingsPage() {
       )}
 
       {activeTab === 'grading' && (
-        <div className="card overflow-hidden">
-          {loading ? <LoadingSpinner /> : (
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-800">
-                <tr><th className="text-left p-4">Grade</th><th className="text-left p-4">Min %</th><th className="text-left p-4">Max %</th></tr>
-              </thead>
-              <tbody>
-                {grading.map(g => (
-                  <tr key={g.id as string} className="border-t border-gray-100">
-                    <td className="p-4 font-bold">{g.grade as string}</td>
-                    <td className="p-4">{g.minPercent as number}</td>
-                    <td className="p-4">{g.maxPercent as number}</td>
+        <div className="space-y-4">
+          <div className="flex justify-between items-center">
+            <p className="text-sm text-gray-500">Configure percentage-to-grade rules used across exams and report cards.</p>
+            <div className="flex gap-2">
+              {editingGrading ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setGradingDraft((prev) => [...prev, { grade: '', minPercent: '0', maxPercent: '0', sortOrder: prev.length + 1 }])}
+                  >
+                    <Plus className="w-3.5 h-3.5 mr-1" /> Add Grade
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => { setEditingGrading(false); loadGrading(); }}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" onClick={handleSaveGrading} loading={savingGrading}>
+                    <Save className="w-3.5 h-3.5 mr-1" /> Save Rules
+                  </Button>
+                </>
+              ) : (
+                <Button size="sm" onClick={() => setEditingGrading(true)}>
+                  <Edit className="w-3.5 h-3.5 mr-1" /> Edit Grading Scale
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="card overflow-hidden">
+            {loading ? <LoadingSpinner /> : (
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 dark:bg-gray-800">
+                  <tr>
+                    <th className="text-left p-4">Grade</th>
+                    <th className="text-left p-4">Min %</th>
+                    <th className="text-left p-4">Max %</th>
+                    {editingGrading && <th className="text-right p-4">Remove</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+                </thead>
+                <tbody>
+                  {editingGrading ? gradingDraft.map((g, idx) => (
+                    <tr key={idx} className="border-t border-gray-100 dark:border-gray-800">
+                      <td className="p-3">
+                        <Input
+                          value={g.grade}
+                          onChange={(e) => {
+                            const next = [...gradingDraft];
+                            next[idx] = { ...next[idx], grade: e.target.value };
+                            setGradingDraft(next);
+                          }}
+                          className="w-24"
+                        />
+                      </td>
+                      <td className="p-3">
+                        <Input
+                          type="number"
+                          step="0.01"
+                          value={g.minPercent}
+                          onChange={(e) => {
+                            const next = [...gradingDraft];
+                            next[idx] = { ...next[idx], minPercent: e.target.value };
+                            setGradingDraft(next);
+                          }}
+                          className="w-28"
+                        />
+                      </td>
+                      <td className="p-3">
+                        <Input
+                          type="number"
+                          step="0.01"
+                          value={g.maxPercent}
+                          onChange={(e) => {
+                            const next = [...gradingDraft];
+                            next[idx] = { ...next[idx], maxPercent: e.target.value };
+                            setGradingDraft(next);
+                          }}
+                          className="w-28"
+                        />
+                      </td>
+                      <td className="p-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setGradingDraft((prev) => prev.filter((_, i) => i !== idx))}
+                          className="p-1.5 text-red-500 hover:bg-red-50 rounded"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  )) : grading.map(g => (
+                    <tr key={g.id as string} className="border-t border-gray-100 dark:border-gray-800">
+                      <td className="p-4 font-bold">{g.grade as string}</td>
+                      <td className="p-4">{g.minPercent as number}</td>
+                      <td className="p-4">{g.maxPercent as number}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
         </div>
       )}
 
       {activeTab === 'users' && (
-        <div className="card overflow-hidden">
-          {loading ? <LoadingSpinner /> : (
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-800">
-                <tr><th className="text-left p-4">Username</th><th className="text-left p-4">Name</th><th className="text-left p-4">Role</th><th className="text-left p-4">Status</th></tr>
-              </thead>
-              <tbody>
-                {users.map(u => (
-                  <tr key={u.id as string} className="border-t border-gray-100">
-                    <td className="p-4 font-mono">{u.username as string}</td>
-                    <td className="p-4">{u.fullName as string}</td>
-                    <td className="p-4">{ROLE_LABELS[u.role as string]}</td>
-                    <td className="p-4">{u.isActive ? 'Active' : 'Inactive'}</td>
+        <div className="space-y-4">
+          <div className="flex justify-between items-center">
+            <p className="text-sm text-gray-500">Create and manage staff login accounts and role assignments.</p>
+            <Button size="sm" onClick={openAddUserModal}>
+              <Plus className="w-4 h-4 mr-1" /> Add Staff User
+            </Button>
+          </div>
+          <div className="card overflow-hidden">
+            {loading ? <LoadingSpinner /> : (
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 dark:bg-gray-800">
+                  <tr>
+                    <th className="text-left p-4">Username</th>
+                    <th className="text-left p-4">Name</th>
+                    <th className="text-left p-4">Email</th>
+                    <th className="text-left p-4">Role</th>
+                    <th className="text-left p-4">Status</th>
+                    <th className="text-right p-4">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+                </thead>
+                <tbody>
+                  {users.map(u => (
+                    <tr key={u.id as string} className="border-t border-gray-100 dark:border-gray-800">
+                      <td className="p-4 font-mono">{u.username as string}</td>
+                      <td className="p-4 font-medium">{u.fullName as string}</td>
+                      <td className="p-4 text-gray-500">{u.email as string}</td>
+                      <td className="p-4">{ROLE_LABELS[u.role as string] || (u.role as string)}</td>
+                      <td className="p-4">
+                        <Badge variant={u.isActive ? 'success' : 'danger'}>
+                          {u.isActive ? 'Active' : 'Inactive'}
+                        </Badge>
+                      </td>
+                      <td className="p-4 text-right">
+                        <Button size="sm" variant="secondary" onClick={() => openEditUserModal(u)}>
+                          <Edit className="w-3.5 h-3.5 mr-1" /> Edit
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
         </div>
       )}
 
@@ -422,6 +646,74 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+
+      {/* Add / Edit Staff User Modal */}
+      <Modal
+        isOpen={showUserModal}
+        onClose={() => setShowUserModal(false)}
+        title={editUserId ? `Edit User: ${userForm.username}` : 'Add New Staff User'}
+        size="md"
+      >
+        <div className="space-y-4">
+          {!editUserId && (
+            <Input
+              label="Username *"
+              placeholder="e.g. teacher2"
+              value={userForm.username}
+              onChange={(e) => setUserForm((prev) => ({ ...prev, username: e.target.value }))}
+            />
+          )}
+          <Input
+            label="Full Name *"
+            placeholder="e.g. Sunita Sharma"
+            value={userForm.fullName}
+            onChange={(e) => setUserForm((prev) => ({ ...prev, fullName: e.target.value }))}
+          />
+          <Input
+            label="Email *"
+            type="email"
+            placeholder="user@school.edu"
+            value={userForm.email}
+            onChange={(e) => setUserForm((prev) => ({ ...prev, email: e.target.value }))}
+          />
+          <Select
+            label="Role *"
+            options={[
+              { value: 'SUPER_ADMIN', label: 'Super Admin' },
+              { value: 'PRINCIPAL', label: 'Principal' },
+              { value: 'ACCOUNTANT', label: 'Accountant' },
+              { value: 'TEACHER', label: 'Teacher' },
+              { value: 'RECEPTIONIST', label: 'Receptionist' },
+            ]}
+            value={userForm.role}
+            onChange={(e) => setUserForm((prev) => ({ ...prev, role: e.target.value }))}
+          />
+          <Input
+            label={editUserId ? 'New Password (leave blank to keep current)' : 'Password * (min 6 chars)'}
+            type="password"
+            placeholder={editUserId ? '••••••••' : 'Enter password'}
+            value={userForm.password}
+            onChange={(e) => setUserForm((prev) => ({ ...prev, password: e.target.value }))}
+          />
+          {editUserId && (
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={userForm.isActive}
+                onChange={(e) => setUserForm((prev) => ({ ...prev, isActive: e.target.checked }))}
+                className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              />
+              <span>Account Active (can log in)</span>
+            </label>
+          )}
+          <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
+            <Button variant="secondary" onClick={() => setShowUserModal(false)}>Cancel</Button>
+            <Button onClick={handleSaveUser} loading={savingUser}>
+              {editUserId ? 'Save Changes' : 'Create User'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         isOpen={showAddYearModal}

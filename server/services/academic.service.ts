@@ -2,6 +2,7 @@ import { getPrismaClient } from '../database/client';
 import { createAuditLog } from './auth.service';
 import { calculateGrade, calculatePercentage, getErrorMessage } from '../utils/helpers';
 import { assertSessionWritable } from './session.service';
+import { deleteManagedUploadFile } from './file.service';
 
 export async function getClasses(schoolId?: string) {
   const db = getPrismaClient();
@@ -64,7 +65,14 @@ export async function deleteClass(id: string, userId: string, schoolId?: string)
       throw new Error('Class not found.');
     }
   }
-  const cls = await db.class.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
+  const now = new Date();
+  const cls = await db.$transaction(async (tx) => {
+    await tx.section.updateMany({
+      where: { classId: id, deletedAt: null },
+      data: { deletedAt: now, isActive: false },
+    });
+    return tx.class.update({ where: { id }, data: { deletedAt: now, isActive: false } });
+  });
   await createAuditLog(userId, 'CLASS_DELETED', 'Class', id, cls.name, schoolId);
   return cls;
 }
@@ -126,7 +134,10 @@ export async function deleteSection(id: string, userId: string, schoolId?: strin
       throw new Error('Section not found.');
     }
   }
-  const section = await db.section.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
+  const section = await db.$transaction(async (tx) => {
+    await tx.student.updateMany({ where: { sectionId: id }, data: { sectionId: null } });
+    return tx.section.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
+  });
   await createAuditLog(userId, 'SECTION_DELETED', 'Section', id, section.name, schoolId);
   return section;
 }
@@ -247,7 +258,6 @@ export async function createTeacher(data: Record<string, unknown>, userId: strin
     const employeeId = `EMP-${String(maxNum + 1).padStart(4, '0')}`;
 
     const cleanData: Parameters<typeof db.teacher.create>[0]['data'] = {
-      ...(data as any),
       employeeId,
       ...(schoolId ? { schoolId } : {}),
       name: String(data.name || '').trim(),
@@ -387,9 +397,13 @@ export async function archiveTeacher(id: string, userId: string, schoolId?: stri
     }
   }
   try {
-    const teacher = await db.teacher.update({
-      where: { id },
-      data: { deletedAt: new Date(), status: 'INACTIVE' },
+    const teacher = await db.$transaction(async (tx) => {
+      await tx.section.updateMany({ where: { classTeacherId: id }, data: { classTeacherId: null } });
+      await tx.subject.updateMany({ where: { teacherId: id }, data: { teacherId: null } });
+      return tx.teacher.update({
+        where: { id },
+        data: { deletedAt: new Date(), status: 'INACTIVE' },
+      });
     });
     await createAuditLog(userId, 'TEACHER_ARCHIVED', 'Teacher', id, teacher.name, schoolId);
     return teacher;
@@ -461,15 +475,25 @@ export async function permanentDeleteTeacher(id: string, userId: string, schoolI
     }
   }
   try {
-    const teacher = await db.teacher.findUnique({ where: { id } });
+    const teacher = await db.teacher.findUnique({
+      where: { id },
+      include: { documents: { select: { filePath: true } } },
+    });
     if (!teacher) throw new Error('Teacher not found');
 
-    // Delete associated documents first
-    await db.document.deleteMany({ where: { teacherId: id } });
+    const filesToDelete = [
+      teacher.photoPath,
+      ...teacher.documents.map((d) => d.filePath),
+    ];
 
-    // Permanent delete
-    await db.teacher.delete({ where: { id } });
+    await db.$transaction(async (tx) => {
+      await tx.section.updateMany({ where: { classTeacherId: id }, data: { classTeacherId: null } });
+      await tx.subject.updateMany({ where: { teacherId: id }, data: { teacherId: null } });
+      await tx.document.deleteMany({ where: { teacherId: id } });
+      await tx.teacher.delete({ where: { id } });
+    });
 
+    filesToDelete.forEach(deleteManagedUploadFile);
     await createAuditLog(userId, 'TEACHER_PERMANENTLY_DELETED', 'Teacher', id, teacher.name, schoolId);
     return true;
   } catch (error) {
@@ -485,13 +509,26 @@ export async function emptyTeacherRecycleBin(userId: string, schoolId?: string) 
         deletedAt: { not: null },
         ...(schoolId ? { schoolId } : {}),
       },
-      select: { id: true },
+      select: {
+        id: true,
+        photoPath: true,
+        documents: { select: { filePath: true } },
+      },
     });
 
     const teacherIds = deletedTeachers.map((t) => t.id);
+    const filesToDelete = deletedTeachers.flatMap((t) => [
+      t.photoPath,
+      ...t.documents.map((d) => d.filePath),
+    ]);
     if (teacherIds.length > 0) {
-      await db.document.deleteMany({ where: { teacherId: { in: teacherIds } } });
-      await db.teacher.deleteMany({ where: { id: { in: teacherIds } } });
+      await db.$transaction(async (tx) => {
+        await tx.section.updateMany({ where: { classTeacherId: { in: teacherIds } }, data: { classTeacherId: null } });
+        await tx.subject.updateMany({ where: { teacherId: { in: teacherIds } }, data: { teacherId: null } });
+        await tx.document.deleteMany({ where: { teacherId: { in: teacherIds } } });
+        await tx.teacher.deleteMany({ where: { id: { in: teacherIds } } });
+      });
+      filesToDelete.forEach(deleteManagedUploadFile);
     }
 
     await createAuditLog(userId, 'TEACHER_RECYCLE_BIN_EMPTIED', 'Teacher', 'all', `${teacherIds.length} teachers permanently deleted`, schoolId);
@@ -601,6 +638,48 @@ export async function createExam(data: Record<string, unknown>, userId: string, 
   return exam;
 }
 
+export async function updateExam(
+  id: string,
+  data: { name?: string; classId?: string; startDate?: Date | string; endDate?: Date | string; isActive?: boolean },
+  userId: string,
+  schoolId?: string
+) {
+  const db = getPrismaClient();
+  const existing = await db.exam.findUnique({ where: { id } });
+  if (!existing) throw new Error('Exam not found.');
+  if (schoolId && existing.schoolId && existing.schoolId !== schoolId) {
+    throw new Error('Exam not found.');
+  }
+  const exam = await db.exam.update({
+    where: { id },
+    data: {
+      ...(data.name !== undefined ? { name: data.name.trim() } : {}),
+      ...(data.classId !== undefined ? { classId: data.classId } : {}),
+      ...(data.startDate !== undefined ? { startDate: new Date(data.startDate) } : {}),
+      ...(data.endDate !== undefined ? { endDate: new Date(data.endDate) } : {}),
+      ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+    },
+    include: { class: true, academicYear: true },
+  });
+  await createAuditLog(userId, 'EXAM_UPDATED', 'Exam', id, exam.name, schoolId);
+  return exam;
+}
+
+export async function deleteExam(id: string, userId: string, schoolId?: string) {
+  const db = getPrismaClient();
+  const existing = await db.exam.findUnique({ where: { id } });
+  if (!existing) throw new Error('Exam not found.');
+  if (schoolId && existing.schoolId && existing.schoolId !== schoolId) {
+    throw new Error('Exam not found.');
+  }
+  await db.$transaction(async (tx) => {
+    await tx.result.deleteMany({ where: { examId: id } });
+    await tx.exam.delete({ where: { id } });
+  });
+  await createAuditLog(userId, 'EXAM_DELETED', 'Exam', id, existing.name, schoolId);
+  return true;
+}
+
 export async function getResultsForEntry(examId: string, subjectId: string, sectionId?: string, schoolId?: string) {
   const db = getPrismaClient();
   const exam = await db.exam.findUnique({ where: { id: examId }, include: { class: true } });
@@ -617,10 +696,11 @@ export async function getResultsForEntry(examId: string, subjectId: string, sect
       classId: exam.classId,
       ...(sectionId ? { sectionId } : {}),
       status: 'ACTIVE',
-      academicYearId: exam.academicYearId,
+      deletedAt: null,
+      OR: [{ academicYearId: exam.academicYearId }, { academicYearId: null }],
       ...(schoolId ? { schoolId } : {}),
     },
-    orderBy: { rollNumber: 'asc' },
+    orderBy: [{ rollNumber: 'asc' }, { name: 'asc' }],
   });
 
   const existingResults = await db.result.findMany({
@@ -663,10 +743,7 @@ export async function saveResults(
     }
   }
 
-  const gradingRules = await db.gradingRule.findMany({
-    where: { ...(schoolId ? { schoolId } : {}) },
-    orderBy: { sortOrder: 'asc' },
-  });
+  const gradingRules = await getGradingRules(schoolId);
 
   for (const record of data.records) {
     if (record.marksObtained > subject.maxMarks) {
@@ -734,10 +811,7 @@ export async function getStudentResults(studentId: string, examId?: string, scho
     const totalObtained = results.reduce((s, r) => s + r.marksObtained, 0);
     const totalMax = results.reduce((s, r) => s + r.maxMarks, 0);
     const percentage = calculatePercentage(totalObtained, totalMax);
-    const gradingRules = await db.gradingRule.findMany({
-      where: { ...(schoolId ? { schoolId } : {}) },
-      orderBy: { sortOrder: 'asc' },
-    });
+    const gradingRules = await getGradingRules(schoolId);
     const grade = calculateGrade(percentage, gradingRules);
     const passed = results.every(r => r.marksObtained >= (r.subject?.passingMarks || 40));
 
@@ -762,7 +836,8 @@ export async function getClassRankings(examId: string, sectionId?: string, schoo
       classId: exam.classId,
       ...(sectionId ? { sectionId } : {}),
       status: 'ACTIVE',
-      academicYearId: exam.academicYearId,
+      deletedAt: null,
+      OR: [{ academicYearId: exam.academicYearId }, { academicYearId: null }],
       ...(schoolId ? { schoolId } : {}),
     },
   });
@@ -785,8 +860,14 @@ export async function getClassRankings(examId: string, sectionId?: string, schoo
 
 export async function getGradingRules(schoolId?: string) {
   const db = getPrismaClient();
+  if (schoolId) {
+    const scoped = await db.gradingRule.findMany({
+      where: { schoolId },
+      orderBy: { sortOrder: 'asc' },
+    });
+    if (scoped.length > 0) return scoped;
+  }
   return db.gradingRule.findMany({
-    where: { ...(schoolId ? { schoolId } : {}) },
     orderBy: { sortOrder: 'asc' },
   });
 }

@@ -211,6 +211,7 @@ export const CHANNEL_FEATURE_MAP: Record<string, string> = {
   'admissions:wizard': 'admissions',
   'admissions:draft': 'admissions',
   'admissions:approve': 'admissions',
+  'admissions:delete': 'admissions',
 
   // Classes & Sections
   'classes:list': 'classes',
@@ -234,9 +235,13 @@ export const CHANNEL_FEATURE_MAP: Record<string, string> = {
 
   // Fees
   'fees:categories': 'fees',
+  'fees:categories:create': 'fees',
   'fees:structures': 'fees',
   'fees:structures:create': 'fees',
+  'fees:structures:update': 'fees',
+  'fees:structures:delete': 'fees',
   'fees:student': 'fees',
+  'fees:student:update': 'fees',
 
   // Payments
   'fees:payment': 'payments',
@@ -253,6 +258,8 @@ export const CHANNEL_FEATURE_MAP: Record<string, string> = {
   // Examinations & Grading
   'exams:list': 'examinations',
   'exams:create': 'examinations',
+  'exams:update': 'examinations',
+  'exams:delete': 'examinations',
   'grading:list': 'examinations',
   'grading:update': 'examinations',
 
@@ -274,6 +281,8 @@ export const CHANNEL_FEATURE_MAP: Record<string, string> = {
   'backup:restore': 'backup',
   'backup:select': 'backup',
   'backup:selectLocation': 'backup',
+  'backup:storageInfo': 'backup',
+  'backup:openFolder': 'backup',
 };
 
 // In-memory cache for ultra-fast feature resolution (TTL: 5 seconds)

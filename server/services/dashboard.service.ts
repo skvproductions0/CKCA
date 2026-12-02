@@ -58,11 +58,11 @@ export async function getDashboardStats(academicYearId?: string, schoolId?: stri
         ...baseFilter,
         student: { status: 'ACTIVE', deletedAt: null },
       },
-      _sum: { totalPaise: true, paidPaise: true },
+      _sum: { totalPaise: true, paidPaise: true, previousDuePaise: true, discountPaise: true },
     }),
     db.admission.count({ where: baseFilter }),
     db.feePayment.findMany({
-      where: { status: 'COMPLETED', ...baseFilter },
+      where: { status: 'COMPLETED', student: { deletedAt: null }, ...baseFilter },
       include: { student: { select: { name: true, admissionNumber: true } } },
       orderBy: { paymentDate: 'desc' },
       take: 5,
@@ -75,6 +75,7 @@ export async function getDashboardStats(academicYearId?: string, schoolId?: stri
     db.result.findMany({
       where: {
         ...baseFilter,
+        student: { deletedAt: null },
         ...(academicYearId ? { exam: { academicYearId } } : {}),
       },
       include: {
@@ -93,7 +94,10 @@ export async function getDashboardStats(academicYearId?: string, schoolId?: stri
 
   const pendingPaise = Math.max(
     0,
-    (pendingFees._sum.totalPaise || 0) - (pendingFees._sum.paidPaise || 0)
+    (pendingFees._sum.totalPaise || 0) +
+      (pendingFees._sum.previousDuePaise || 0) -
+      (pendingFees._sum.paidPaise || 0) -
+      (pendingFees._sum.discountPaise || 0)
   );
 
   return {

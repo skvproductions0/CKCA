@@ -470,23 +470,23 @@ export function registerIpcHandlers(): void {
   });
   handle('teachers:delete', async (event, id: unknown) => {
     const session = requireAuth(event, 'teachers');
-    return academicService.archiveTeacher(id as string, session.userId);
+    return academicService.archiveTeacher(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('teachers:archive', async (event, id: unknown) => {
     const session = requireAuth(event, 'teachers');
-    return academicService.archiveTeacher(id as string, session.userId);
+    return academicService.archiveTeacher(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('teachers:restore', async (event, id: unknown) => {
     const session = requireAuth(event, 'teachers');
-    return academicService.restoreTeacher(id as string, session.userId);
+    return academicService.restoreTeacher(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('teachers:permanentDelete', async (event, id: unknown) => {
     const session = requireAuth(event, 'teachers');
-    return academicService.permanentDeleteTeacher(id as string, session.userId);
+    return academicService.permanentDeleteTeacher(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('teachers:emptyRecycleBin', async (event) => {
     const session = requireAuth(event, 'teachers');
-    return academicService.emptyTeacherRecycleBin(session.userId);
+    return academicService.emptyTeacherRecycleBin(session.userId, getEffectiveSchoolId(event));
   });
 
   // Subjects
@@ -502,7 +502,7 @@ export function registerIpcHandlers(): void {
   });
   handle('subjects:delete', async (event, id: unknown) => {
     const session = requireAuth(event, 'subjects');
-    return academicService.deleteSubject(id as string, session.userId);
+    return academicService.deleteSubject(id as string, session.userId, getEffectiveSchoolId(event));
   });
 
   // Exams & Results
@@ -511,6 +511,14 @@ export function registerIpcHandlers(): void {
   handle('exams:create', async (event, data: unknown) => {
     const session = requireAuth(event, 'exams');
     return academicService.createExam(data as Record<string, unknown>, session.userId, getEffectiveSchoolId(event));
+  });
+  handle('exams:update', async (event, id: unknown, data: unknown) => {
+    const session = requireAuth(event, 'exams');
+    return academicService.updateExam(id as string, data as Parameters<typeof academicService.updateExam>[1], session.userId, getEffectiveSchoolId(event));
+  });
+  handle('exams:delete', async (event, id: unknown) => {
+    const session = requireAuth(event, 'exams');
+    return academicService.deleteExam(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('results:entry', async (event, examId: unknown, subjectId: unknown, sectionId?: unknown) =>
     academicService.getResultsForEntry(examId as string, subjectId as string, sectionId as string | undefined, getEffectiveSchoolId(event)), 'results');
@@ -530,14 +538,30 @@ export function registerIpcHandlers(): void {
 
   // Fees
   handle('fees:categories', async (event) => feeService.getFeeCategories(getEffectiveSchoolId(event)), 'fees');
+  handle('fees:categories:create', async (event, data: unknown) => {
+    const session = requireAuth(event, 'fees');
+    return feeService.createFeeCategory(data as Parameters<typeof feeService.createFeeCategory>[0], session.userId, getEffectiveSchoolId(event));
+  });
   handle('fees:structures', async (event, yearId?: unknown) =>
     feeService.getFeeStructures(yearId as string | undefined, getEffectiveSchoolId(event)), 'fees');
   handle('fees:structures:create', async (event, data: unknown) => {
     const session = requireAuth(event, 'fees');
     return feeService.createFeeStructure(data as Parameters<typeof feeService.createFeeStructure>[0], session.userId, getEffectiveSchoolId(event));
   });
+  handle('fees:structures:update', async (event, id: unknown, data: unknown) => {
+    const session = requireAuth(event, 'fees');
+    return feeService.updateFeeStructure(id as string, data as Parameters<typeof feeService.updateFeeStructure>[1], session.userId, getEffectiveSchoolId(event));
+  });
+  handle('fees:structures:delete', async (event, id: unknown) => {
+    const session = requireAuth(event, 'fees');
+    return feeService.deleteFeeStructure(id as string, session.userId, getEffectiveSchoolId(event));
+  });
   handle('fees:student', async (event, studentId: unknown, yearId?: unknown) =>
     feeService.getStudentFees(studentId as string, yearId as string | undefined, getEffectiveSchoolId(event)), 'fees');
+  handle('fees:student:update', async (event, studentId: unknown, yearId: unknown, data: unknown) => {
+    const session = requireAuth(event, 'fees');
+    return feeService.updateStudentFee(studentId as string, yearId as string, data as Parameters<typeof feeService.updateStudentFee>[2], session.userId, getEffectiveSchoolId(event));
+  });
   handle('fees:payment', async (event, data: unknown) => {
     const session = requireAuth(event, 'payments');
     return feeService.recordPayment({ ...(data as object), collectedById: session.userId } as Parameters<typeof feeService.recordPayment>[0], getEffectiveSchoolId(event));
@@ -583,6 +607,10 @@ export function registerIpcHandlers(): void {
   handle('admissions:approve', async (event, id: unknown) => {
     const session = requireAuth(event, 'admissions');
     return settingsService.approveAdmission(id as string, session.userId, getEffectiveSchoolId(event));
+  });
+  handle('admissions:delete', async (event, id: unknown) => {
+    const session = requireAuth(event, 'admissions');
+    return settingsService.deleteAdmission(id as string, session.userId, getEffectiveSchoolId(event));
   });
 
   // Settings
@@ -633,6 +661,14 @@ export function registerIpcHandlers(): void {
   handle('backup:selectLocation', async (event) => {
     requireAuth(event, '*');
     return fileService.selectBackupLocation();
+  });
+  handle('backup:storageInfo', async (event) => {
+    requireAuth(event);
+    return fileService.getStorageInfo();
+  });
+  handle('backup:openFolder', async (event, folderPath: unknown) => {
+    requireAuth(event, '*');
+    return fileService.openFolder(folderPath as string);
   });
   handle('files:save', async (_event, buffer: unknown, filename: unknown, subfolder: unknown) =>
     fileService.saveFile(Buffer.from(buffer as ArrayBuffer), filename as string, subfolder as string));

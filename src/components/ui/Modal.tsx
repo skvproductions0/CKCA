@@ -78,11 +78,12 @@ interface TypeConfirmDialogProps {
   requiredText: string;
   confirmText?: string;
   loading?: boolean;
+  children?: ReactNode;
 }
 
 export function TypeConfirmDialog({
   isOpen, onClose, onConfirm, title, message,
-  requiredText, confirmText = 'Delete', loading,
+  requiredText, confirmText = 'Delete', loading, children,
 }: TypeConfirmDialogProps) {
   const [typed, setTyped] = useState('');
 
@@ -109,6 +110,7 @@ export function TypeConfirmDialog({
           </div>
 
           <div className="mb-5">
+            {children && <div className="mb-4">{children}</div>}
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">
               Confirm by typing{' '}
               <span className="font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 px-1.5 py-0.5 rounded">

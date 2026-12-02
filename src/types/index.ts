@@ -383,6 +383,8 @@ declare global {
       exams: {
         list: (yearId?: string, classId?: string) => Promise<ApiResponse>;
         create: (data: unknown) => Promise<ApiResponse>;
+        update: (id: string, data: unknown) => Promise<ApiResponse>;
+        delete: (id: string) => Promise<ApiResponse>;
       };
       results: {
         getEntry: (examId: string, subjectId: string, sectionId?: string) => Promise<ApiResponse>;
@@ -396,9 +398,13 @@ declare global {
       };
       fees: {
         getCategories: () => Promise<ApiResponse>;
+        createCategory: (data: unknown) => Promise<ApiResponse>;
         getStructures: (yearId?: string) => Promise<ApiResponse>;
         createStructure: (data: unknown) => Promise<ApiResponse>;
+        updateStructure: (id: string, data: unknown) => Promise<ApiResponse>;
+        deleteStructure: (id: string) => Promise<ApiResponse>;
         getStudentFees: (studentId: string, yearId?: string) => Promise<ApiResponse>;
+        updateStudentFee: (studentId: string, yearId: string, data: unknown) => Promise<ApiResponse>;
         recordPayment: (data: unknown) => Promise<ApiResponse>;
         getPayments: (filters?: unknown) => Promise<ApiResponse>;
         getPayment: (id: string) => Promise<ApiResponse>;
@@ -417,6 +423,7 @@ declare global {
         wizard: (data: unknown) => Promise<ApiResponse>;
         draft: (data: unknown) => Promise<ApiResponse>;
         approve: (id: string) => Promise<ApiResponse>;
+        delete: (id: string) => Promise<ApiResponse>;
       };
       settings: {
         getSchool: () => Promise<ApiResponse>;
@@ -434,6 +441,8 @@ declare global {
         restore: (path: string) => Promise<ApiResponse>;
         selectFile: () => Promise<ApiResponse<string | null>>;
         selectLocation: () => Promise<ApiResponse<string | null>>;
+        getStorageInfo: () => Promise<ApiResponse<{ databasePath: string; uploadsPath: string; backupsPath: string }>>;
+        openFolder: (folderPath: string) => Promise<ApiResponse<string>>;
       };
       files: {
         save: (buffer: ArrayBuffer, filename: string, subfolder: string) => Promise<ApiResponse<string>>;

@@ -1,7 +1,13 @@
 import path from 'path';
 import fs from 'fs';
 import { app, dialog, shell } from 'electron';
-import { getDatabasePath, getPrismaClient } from '../database/client';
+import {
+  checkpointDatabaseWal,
+  getDatabasePath,
+  getPrismaClient,
+  replaceDatabaseFromBackup,
+  validateSqliteBackupFile,
+} from '../database/client';
 import { createAuditLog } from './auth.service';
 
 export function getUploadsPath(): string {
@@ -72,11 +78,98 @@ export async function deleteFile(filePath: string): Promise<void> {
   }
 }
 
-export async function createBackup(customPath?: string): Promise<string> {
+/**
+ * Safely deletes a file only if it resides inside the app's managed uploads directory.
+ */
+export function deleteManagedUploadFile(filePath?: string | null): void {
+  if (!filePath || filePath.startsWith('data:') || filePath.startsWith('http')) return;
+  try {
+    const uploadsRoot = path.resolve(getUploadsPath());
+    const resolved = path.resolve(filePath);
+    if (resolved.startsWith(uploadsRoot) && fs.existsSync(resolved)) {
+      fs.unlinkSync(resolved);
+    }
+  } catch {
+    // non-fatal cleanup
+  }
+}
+
+export async function getStorageInfo(): Promise<{
+  databasePath: string;
+  uploadsPath: string;
+  backupsPath: string;
+}> {
+  return {
+    databasePath: path.resolve(getDatabasePath()),
+    uploadsPath: path.resolve(getUploadsPath()),
+    backupsPath: path.resolve(await getBackupsPath()),
+  };
+}
+
+export async function openFolder(folderPath: string): Promise<string> {
+  const resolved = path.resolve(folderPath);
+  const target = fs.existsSync(resolved) && fs.statSync(resolved).isFile()
+    ? path.dirname(resolved)
+    : resolved;
+  if (!fs.existsSync(target)) {
+    fs.mkdirSync(target, { recursive: true });
+  }
+  const err = await shell.openPath(target);
+  if (err) throw new Error(err);
+  return 'OK';
+}
+
+export async function autoBackupIfEnabled(): Promise<string | null> {
+  try {
+    const db = getPrismaClient();
+    const settings = await db.schoolSetting.findFirst();
+    if (settings && !settings.autoBackupEnabled) return null;
+
+    const dbPath = getDatabasePath();
+    if (!fs.existsSync(dbPath)) return null;
+
+    await checkpointDatabaseWal();
+    const backupDir = await getBackupsPath();
+    if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+
+    const date = new Date().toISOString().split('T')[0];
+    const backupPath = path.join(backupDir, `auto-backup-${date}.db`);
+    fs.copyFileSync(dbPath, backupPath);
+
+    // Keep at most 10 recent auto-backups
+    const autoFiles = fs
+      .readdirSync(backupDir)
+      .filter((f) => f.startsWith('auto-backup-') && f.endsWith('.db'))
+      .sort()
+      .reverse();
+    for (const oldFile of autoFiles.slice(10)) {
+      try {
+        fs.unlinkSync(path.join(backupDir, oldFile));
+      } catch {}
+    }
+
+    return backupPath;
+  } catch {
+    return null;
+  }
+}
+
+function formatBackupTimestamp(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const time = `${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+  return `${date}_${time}`;
+}
+
+export async function createBackup(
+  customPath?: string,
+  prefix: string = 'school-backup'
+): Promise<string> {
+  await checkpointDatabaseWal();
   const dbPath = getDatabasePath();
   const backupDir = customPath || await getBackupsPath();
-  const date = new Date().toISOString().split('T')[0];
-  const backupName = `school-backup-${date}.db`;
+  const backupName = `${prefix}-${formatBackupTimestamp()}.db`;
   const backupPath = path.join(backupDir, backupName);
 
   if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
@@ -87,14 +180,25 @@ export async function createBackup(customPath?: string): Promise<string> {
 }
 
 export async function restoreBackup(backupPath: string): Promise<void> {
-  const dbPath = getDatabasePath();
+  validateSqliteBackupFile(backupPath);
 
-  // Create safety backup before restore
-  const safetyBackup = await createBackup();
+  // Use distinct timestamped prefix so safety backup never overwrites the target backup file
+  const safetyBackup = await createBackup(undefined, 'pre-restore-safety');
   console.log('Safety backup created:', safetyBackup);
 
-  fs.copyFileSync(backupPath, dbPath);
-  await createAuditLog(null, 'RESTORE', 'Database', undefined, `Database restored from: ${backupPath}`);
+  await replaceDatabaseFromBackup(backupPath);
+
+  try {
+    await createAuditLog(
+      null,
+      'BACKUP_RESTORE',
+      'Database',
+      undefined,
+      `Database restored from: ${path.basename(backupPath)}`
+    );
+  } catch {
+    // Non-fatal if restored DB audit log table differs
+  }
 }
 
 export async function selectBackupFile(): Promise<string | null> {

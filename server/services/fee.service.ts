@@ -12,11 +12,18 @@ import { assertSessionWritable } from './session.service';
 
 export async function getFeeCategories(schoolId?: string) {
   const db = getPrismaClient();
+  if (schoolId) {
+    const scoped = await db.feeCategory.findMany({
+      where: {
+        isActive: true,
+        OR: [{ schoolId }, { schoolId: null }],
+      },
+      orderBy: { sortOrder: 'asc' },
+    });
+    if (scoped.length > 0) return scoped;
+  }
   return db.feeCategory.findMany({
-    where: {
-      isActive: true,
-      ...(schoolId ? { schoolId } : {}),
-    },
+    where: { isActive: true },
     orderBy: { sortOrder: 'asc' },
   });
 }
@@ -35,6 +42,79 @@ export async function getFeeStructures(academicYearId?: string, schoolId?: strin
       academicYear: true,
     },
   });
+}
+
+async function syncClassFeeStructureToStudents(
+  feeStructureId: string,
+  classId: string | null | undefined,
+  academicYearId: string,
+  totalPaise: number,
+  schoolId?: string
+) {
+  if (!classId) return;
+  const db = getPrismaClient();
+  const students = await db.student.findMany({
+    where: {
+      classId,
+      status: 'ACTIVE',
+      deletedAt: null,
+      OR: [{ academicYearId }, { academicYearId: null }],
+      ...(schoolId ? { schoolId } : {}),
+    },
+    select: { id: true, schoolId: true },
+  });
+
+  for (const stu of students) {
+    const targetSchoolId = schoolId || stu.schoolId || undefined;
+    const existing = await db.studentFee.findUnique({
+      where: { studentId_academicYearId: { studentId: stu.id, academicYearId } },
+    });
+    if (!existing) {
+      await db.studentFee.create({
+        data: {
+          studentId: stu.id,
+          feeStructureId,
+          academicYearId,
+          totalPaise,
+          paidPaise: 0,
+          ...(targetSchoolId ? { schoolId: targetSchoolId } : {}),
+        },
+      });
+    } else if (existing.paidPaise === 0 && (!existing.feeStructureId || existing.feeStructureId === feeStructureId)) {
+      await db.studentFee.update({
+        where: { id: existing.id },
+        data: { feeStructureId, totalPaise },
+      });
+    }
+  }
+}
+
+export async function createFeeCategory(
+  data: { name: string; description?: string },
+  userId: string,
+  schoolId?: string
+) {
+  const db = getPrismaClient();
+  const name = data.name.trim();
+  if (!name) throw new Error('Category name is required.');
+  try {
+    const maxOrder = await db.feeCategory.aggregate({
+      where: schoolId ? { OR: [{ schoolId }, { schoolId: null }] } : {},
+      _max: { sortOrder: true },
+    });
+    const category = await db.feeCategory.create({
+      data: {
+        name,
+        description: data.description?.trim() || null,
+        sortOrder: (maxOrder._max.sortOrder || 0) + 1,
+        ...(schoolId ? { schoolId } : {}),
+      },
+    });
+    await createAuditLog(userId, 'FEE_CATEGORY_CREATED', 'FeeCategory', category.id, name, schoolId);
+    return category;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
 }
 
 export async function createFeeStructure(
@@ -60,18 +140,128 @@ export async function createFeeStructure(
     data: {
       name: data.name,
       academicYearId: data.academicYearId,
-      classId: data.classId,
+      classId: data.classId || null,
       totalPaise,
       ...(schoolId ? { schoolId } : {}),
       items: {
         create: data.items,
       },
     },
-    include: { items: { include: { feeCategory: true } }, class: true },
+    include: { items: { include: { feeCategory: true } }, class: true, academicYear: true },
   });
 
+  await syncClassFeeStructureToStudents(structure.id, structure.classId, structure.academicYearId, totalPaise, schoolId);
   await createAuditLog(userId, 'FEE_STRUCTURE_CREATED', 'FeeStructure', structure.id, data.name, schoolId);
   return structure;
+}
+
+export async function updateFeeStructure(
+  id: string,
+  data: {
+    name: string;
+    academicYearId?: string;
+    classId?: string | null;
+    items: { feeCategoryId: string; amountPaise: number }[];
+  },
+  userId: string,
+  schoolId?: string
+) {
+  const db = getPrismaClient();
+  const existing = await db.feeStructure.findUnique({ where: { id } });
+  if (!existing) throw new Error('Fee structure not found.');
+  if (schoolId && existing.schoolId && existing.schoolId !== schoolId) {
+    throw new Error('Fee structure not found.');
+  }
+
+  const totalPaise = data.items.reduce((sum, item) => sum + item.amountPaise, 0);
+  const structure = await db.$transaction(async (tx) => {
+    await tx.feeStructureItem.deleteMany({ where: { feeStructureId: id } });
+    return tx.feeStructure.update({
+      where: { id },
+      data: {
+        name: data.name,
+        ...(data.academicYearId ? { academicYearId: data.academicYearId } : {}),
+        ...(data.classId !== undefined ? { classId: data.classId || null } : {}),
+        totalPaise,
+        items: { create: data.items },
+      },
+      include: { items: { include: { feeCategory: true } }, class: true, academicYear: true },
+    });
+  });
+
+  await syncClassFeeStructureToStudents(structure.id, structure.classId, structure.academicYearId, totalPaise, schoolId);
+  await createAuditLog(userId, 'FEE_STRUCTURE_UPDATED', 'FeeStructure', structure.id, data.name, schoolId);
+  return structure;
+}
+
+export async function deleteFeeStructure(id: string, userId: string, schoolId?: string) {
+  const db = getPrismaClient();
+  const existing = await db.feeStructure.findUnique({ where: { id } });
+  if (!existing) throw new Error('Fee structure not found.');
+  if (schoolId && existing.schoolId && existing.schoolId !== schoolId) {
+    throw new Error('Fee structure not found.');
+  }
+  await db.feeStructure.update({
+    where: { id },
+    data: { isActive: false },
+  });
+  await createAuditLog(userId, 'FEE_STRUCTURE_DELETED', 'FeeStructure', id, existing.name, schoolId);
+  return true;
+}
+
+export async function updateStudentFee(
+  studentId: string,
+  academicYearId: string,
+  data: { totalPaise?: number; discountPaise?: number; previousDuePaise?: number },
+  userId: string,
+  schoolId?: string
+) {
+  const db = getPrismaClient();
+  await assertSessionWritable(academicYearId);
+  const student = await db.student.findUnique({ where: { id: studentId } });
+  if (!student) throw new Error('Student not found.');
+  if (schoolId && student.schoolId && student.schoolId !== schoolId) {
+    throw new Error('Student not found.');
+  }
+
+  const existing = await db.studentFee.findUnique({
+    where: { studentId_academicYearId: { studentId, academicYearId } },
+  });
+
+  const targetSchoolId = schoolId || student.schoolId || undefined;
+  let updated;
+  if (existing) {
+    updated = await db.studentFee.update({
+      where: { id: existing.id },
+      data: {
+        ...(data.totalPaise !== undefined ? { totalPaise: Math.max(0, data.totalPaise) } : {}),
+        ...(data.discountPaise !== undefined ? { discountPaise: Math.max(0, data.discountPaise) } : {}),
+        ...(data.previousDuePaise !== undefined ? { previousDuePaise: Math.max(0, data.previousDuePaise) } : {}),
+      },
+    });
+  } else {
+    updated = await db.studentFee.create({
+      data: {
+        studentId,
+        academicYearId,
+        totalPaise: Math.max(0, data.totalPaise || 0),
+        discountPaise: Math.max(0, data.discountPaise || 0),
+        previousDuePaise: Math.max(0, data.previousDuePaise || 0),
+        paidPaise: 0,
+        ...(targetSchoolId ? { schoolId: targetSchoolId } : {}),
+      },
+    });
+  }
+
+  await createAuditLog(
+    userId,
+    'STUDENT_FEE_UPDATED',
+    'Student',
+    studentId,
+    `Updated fee ledger for ${student.name}: Total ₹${updated.totalPaise / 100}, Discount ₹${updated.discountPaise / 100}, Prev Due ₹${updated.previousDuePaise / 100}`,
+    targetSchoolId
+  );
+  return updated;
 }
 
 export async function getStudentFees(studentId: string, academicYearId?: string, schoolId?: string) {
@@ -92,7 +282,7 @@ export async function getStudentFees(studentId: string, academicYearId?: string,
 export async function recordPayment(
   data: {
     studentId: string;
-    academicYearId: string;
+    academicYearId?: string;
     amountPaise: number;
     paymentDate: Date;
     paymentMethod: string;
@@ -104,7 +294,21 @@ export async function recordPayment(
 ) {
   const db = getPrismaClient();
   try {
-    await assertSessionWritable(data.academicYearId);
+    let academicYearId = data.academicYearId;
+    if (!academicYearId) {
+      const activeYear = (await db.academicYear.findFirst({
+        where: { isCurrent: true, ...(schoolId ? { schoolId } : {}) },
+      })) || (await db.academicYear.findFirst({
+        where: schoolId ? { schoolId } : {},
+        orderBy: { startDate: 'desc' },
+      }));
+      if (!activeYear) {
+        throw new Error('No academic year configured. Please configure an academic year first.');
+      }
+      academicYearId = activeYear.id;
+    }
+
+    await assertSessionWritable(academicYearId);
     if (schoolId) {
       const student = await db.student.findUnique({ where: { id: data.studentId } });
       if (!student || (student.schoolId && student.schoolId !== schoolId)) {
@@ -128,7 +332,7 @@ export async function recordPayment(
     const studentFee = await db.studentFee.findFirst({
       where: {
         studentId: data.studentId,
-        academicYearId: data.academicYearId,
+        academicYearId,
         ...(schoolId ? { schoolId } : {}),
       },
     });
@@ -153,7 +357,7 @@ export async function recordPayment(
       data: {
         receiptNumber,
         studentId: data.studentId,
-        academicYearId: data.academicYearId,
+        academicYearId,
         amountPaise: data.amountPaise,
         paymentDate: data.paymentDate,
         paymentMethod: data.paymentMethod as 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'OTHER',
@@ -176,6 +380,34 @@ export async function recordPayment(
       await db.studentFee.update({
         where: { id: studentFee.id },
         data: { paidPaise: newPaid },
+      });
+    } else {
+      const student = await db.student.findUnique({ where: { id: data.studentId } });
+      let structureId: string | null = null;
+      let totalPaise = 0;
+      if (student?.classId) {
+        const fs = await db.feeStructure.findFirst({
+          where: {
+            classId: student.classId,
+            academicYearId,
+            isActive: true,
+            ...(schoolId ? { schoolId } : {}),
+          },
+        });
+        if (fs) {
+          structureId = fs.id;
+          totalPaise = fs.totalPaise;
+        }
+      }
+      await db.studentFee.create({
+        data: {
+          studentId: data.studentId,
+          academicYearId,
+          feeStructureId: structureId,
+          totalPaise,
+          paidPaise: data.amountPaise,
+          ...(schoolId || student?.schoolId ? { schoolId: schoolId || student?.schoolId } : {}),
+        },
       });
     }
 
@@ -323,36 +555,48 @@ export async function getFeeReports(type: string, academicYearId?: string, schoo
     }
     case 'pending': {
       const studentFees = await db.studentFee.findMany({
-        where: baseFilter,
+        where: {
+          ...baseFilter,
+          student: { deletedAt: null, status: { not: 'ARCHIVED' } },
+        },
         include: {
           student: { include: { class: true, section: true } },
         },
       });
       return studentFees
-        .filter(sf => sf.totalPaise - sf.paidPaise > 0)
-        .map(sf => ({
-          student: sf.student,
-          totalPaise: sf.totalPaise,
-          paidPaise: sf.paidPaise,
-          pendingPaise: sf.totalPaise - sf.paidPaise,
-        }));
+        .map(sf => {
+          const effectiveTotal = sf.totalPaise + (sf.previousDuePaise || 0) - (sf.discountPaise || 0);
+          const pendingPaise = Math.max(0, effectiveTotal - sf.paidPaise);
+          return {
+            studentId: sf.studentId,
+            academicYearId: sf.academicYearId,
+            student: sf.student,
+            totalPaise: sf.totalPaise,
+            previousDuePaise: sf.previousDuePaise || 0,
+            discountPaise: sf.discountPaise || 0,
+            effectiveTotalPaise: effectiveTotal,
+            paidPaise: sf.paidPaise,
+            pendingPaise,
+          };
+        })
+        .filter(item => item.pendingPaise > 0);
     }
     case 'classwise': {
       const classes = await db.class.findMany({
-        where: { isActive: true, ...(schoolId ? { schoolId } : {}) },
+        where: { isActive: true, deletedAt: null, ...(schoolId ? { schoolId } : {}) },
       });
       const data = await Promise.all(
         classes.map(async (cls) => {
           const students = await db.student.findMany({
-            where: { classId: cls.id, status: 'ACTIVE', ...baseFilter },
+            where: { classId: cls.id, status: 'ACTIVE', deletedAt: null, ...(schoolId ? { schoolId } : {}) },
           });
           const studentIds = students.map(s => s.id);
           const fees = await db.studentFee.findMany({
             where: { studentId: { in: studentIds }, ...baseFilter },
           });
-          const total = fees.reduce((s: number, f: { totalPaise: number }) => s + f.totalPaise, 0);
+          const total = fees.reduce((s: number, f) => s + Math.max(0, f.totalPaise + (f.previousDuePaise || 0) - (f.discountPaise || 0)), 0);
           const collected = fees.reduce((s: number, f: { paidPaise: number }) => s + f.paidPaise, 0);
-          return { class: cls.name, totalPaise: total, collectedPaise: collected, pendingPaise: total - collected };
+          return { class: cls.name, totalPaise: total, collectedPaise: collected, pendingPaise: Math.max(0, total - collected) };
         })
       );
       return data;

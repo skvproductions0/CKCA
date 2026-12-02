@@ -1,5 +1,5 @@
 import { getPrismaClient } from '../database/client';
-import { createAuditLog } from './auth.service';
+import { createAuditLog, hashPassword } from './auth.service';
 import { getErrorMessage } from '../utils/helpers';
 import { checkSchoolLimits, getEffectiveSchoolFeatures } from './feature.service';
 
@@ -75,10 +75,32 @@ export async function updateSchoolSettings(data: Record<string, unknown>, userId
   if (!existing) throw new Error('School settings not found.');
 
   type SchoolSettingUpdateInput = Parameters<typeof db.schoolSetting.update>[0]['data'];
-  const payload = data as SchoolSettingUpdateInput;
+  const allowedSettingKeys = [
+    'schoolName',
+    'logoPath',
+    'address',
+    'phone',
+    'email',
+    'website',
+    'principalName',
+    'registrationNumber',
+    'receiptFooter',
+    'reportCardFooter',
+    'currencySymbol',
+    'enableRanking',
+    'backupSchedule',
+    'backupLocation',
+    'autoBackupEnabled',
+  ] as const;
+  const payload: Record<string, unknown> = {};
+  for (const key of allowedSettingKeys) {
+    if (data[key] !== undefined) {
+      payload[key] = data[key];
+    }
+  }
   const settings = await db.schoolSetting.update({
     where: { id: existing.id },
-    data: payload,
+    data: payload as SchoolSettingUpdateInput,
   });
 
   const targetSchoolId = schoolId || existing.schoolId;
@@ -150,16 +172,30 @@ export async function updateUser(id: string, data: Record<string, unknown>, user
   }
 
   type UserUpdateInput = Parameters<typeof db.user.update>[0]['data'];
-  const payload = data as UserUpdateInput;
+  const updateData: Record<string, unknown> = {};
+  if (typeof data.fullName === 'string' && data.fullName.trim()) updateData.fullName = data.fullName.trim();
+  if (typeof data.email === 'string' && data.email.trim()) updateData.email = data.email.trim();
+  if (typeof data.role === 'string') updateData.role = data.role;
+  if (typeof data.isActive === 'boolean') updateData.isActive = data.isActive;
+  if (typeof data.isLocked === 'boolean') updateData.isLocked = data.isLocked;
+  if (data.lockReason !== undefined) updateData.lockReason = data.lockReason ? String(data.lockReason) : null;
+  if (typeof data.forcePasswordChange === 'boolean') updateData.forcePasswordChange = data.forcePasswordChange;
+  if (typeof data.password === 'string' && data.password.trim()) {
+    if (data.password.trim().length < 6) {
+      throw new Error('Password must be at least 6 characters.');
+    }
+    updateData.passwordHash = await hashPassword(data.password.trim());
+  }
+
   const user = await db.user.update({
     where: { id },
-    data: payload,
+    data: updateData as UserUpdateInput,
     select: {
       id: true, username: true, email: true, fullName: true,
       role: true, isActive: true, lastLoginAt: true, createdAt: true,
     },
   });
-  await createAuditLog(userId, 'USER_UPDATED', 'User', id, `Updated user: ${user.username}`);
+  await createAuditLog(userId, 'USER_UPDATED', 'User', id, `Updated user: ${user.username}`, targetUser.schoolId);
   return user;
 }
 
@@ -636,59 +672,197 @@ export async function approveAdmission(id: string, userId: string, schoolId?: st
     finalAcademicYearId = fallback?.id || null;
   }
 
-  const student = await db.student.create({
-    data: {
-      schoolId: targetSchoolId,
-      studentId: `STU-${year}-${String(newCounter).padStart(4, '0')}`,
-      admissionNumber: admission.admissionNumber,
-      name: admission.name,
-      fatherName: admission.fatherName || null,
-      fatherMobile: admission.fatherMobile || null,
-      fatherOccupation: admission.fatherOccupation || null,
-      fatherEmail: admission.fatherEmail || null,
-      motherName: admission.motherName || null,
-      motherMobile: admission.motherMobile || null,
-      motherOccupation: admission.motherOccupation || null,
-      motherEmail: admission.motherEmail || null,
-      guardianName: admission.guardianName || null,
-      guardianMobile: admission.guardianMobile || null,
-      guardianEmail: admission.guardianEmail || null,
-      guardianRelation: admission.guardianRelation || null,
-      dateOfBirth: admission.dateOfBirth,
-      gender: admission.gender || null,
-      bloodGroup: admission.bloodGroup || null,
-      aadhaarNumber: admission.aadhaarNumber || null,
-      phone: admission.phone || null,
-      email: admission.email || null,
-      address: admission.address || null,
-      city: admission.city || null,
-      state: admission.state || null,
-      pincode: admission.pincode || null,
-      previousSchool: admission.previousSchool || null,
-      previousClass: admission.previousClass || null,
-      tcNumber: admission.tcNumber || null,
-      rollNumber: admission.rollNumber || null,
-      classId: finalClassId,
-      sectionId: finalSectionId,
-      academicYearId: finalAcademicYearId,
-      admissionDate: admission.admissionDate,
-      photoPath: admission.photoPath || null,
-      remarks: admission.remarks || null,
-      status: 'ACTIVE',
-    },
-  });
+  const student = await db.$transaction(async (tx) => {
+    const createdStudent = await tx.student.create({
+      data: {
+        schoolId: targetSchoolId,
+        studentId: `STU-${year}-${String(newCounter).padStart(4, '0')}`,
+        admissionNumber: admission.admissionNumber,
+        name: admission.name,
+        fatherName: admission.fatherName || null,
+        fatherMobile: admission.fatherMobile || null,
+        fatherOccupation: admission.fatherOccupation || null,
+        fatherEmail: admission.fatherEmail || null,
+        motherName: admission.motherName || null,
+        motherMobile: admission.motherMobile || null,
+        motherOccupation: admission.motherOccupation || null,
+        motherEmail: admission.motherEmail || null,
+        guardianName: admission.guardianName || null,
+        guardianMobile: admission.guardianMobile || null,
+        guardianEmail: admission.guardianEmail || null,
+        guardianRelation: admission.guardianRelation || null,
+        dateOfBirth: admission.dateOfBirth,
+        gender: admission.gender || null,
+        bloodGroup: admission.bloodGroup || null,
+        aadhaarNumber: admission.aadhaarNumber || null,
+        phone: admission.phone || null,
+        email: admission.email || null,
+        address: admission.address || null,
+        city: admission.city || null,
+        state: admission.state || null,
+        pincode: admission.pincode || null,
+        previousSchool: admission.previousSchool || null,
+        previousClass: admission.previousClass || null,
+        tcNumber: admission.tcNumber || null,
+        rollNumber: admission.rollNumber || null,
+        classId: finalClassId,
+        sectionId: finalSectionId,
+        academicYearId: finalAcademicYearId,
+        admissionDate: admission.admissionDate,
+        photoPath: admission.photoPath || null,
+        remarks: admission.remarks || null,
+        status: 'ACTIVE',
+      },
+    });
 
-  await db.admission.update({
-    where: { id },
-    data: {
-      status: 'ENROLLED',
-      studentId: student.id,
-      classId: finalClassId,
-      sectionId: finalSectionId,
-      academicYearId: finalAcademicYearId || admission.academicYearId,
-    },
+    await tx.admission.update({
+      where: { id },
+      data: {
+        status: 'ENROLLED',
+        studentId: createdStudent.id,
+        classId: finalClassId,
+        sectionId: finalSectionId,
+        academicYearId: finalAcademicYearId || admission.academicYearId,
+      },
+    });
+
+    let parsedMeta: { documents?: Array<Record<string, unknown>>; fee?: Record<string, unknown> } = {};
+    if (admission.metadata) {
+      try {
+        parsedMeta = JSON.parse(admission.metadata);
+      } catch {}
+    }
+
+    if (admission.photoPath) {
+      await tx.document.create({
+        data: {
+          schoolId: targetSchoolId,
+          studentId: createdStudent.id,
+          name: 'Student Photo',
+          type: 'PHOTO',
+          filePath: admission.photoPath,
+          fileSize: 0,
+          mimeType: 'image/jpeg',
+        },
+      });
+    }
+
+    if (Array.isArray(parsedMeta.documents)) {
+      for (const doc of parsedMeta.documents) {
+        const pathValue = doc.filePath as string | undefined;
+        if (!pathValue) continue;
+        await tx.document.create({
+          data: {
+            schoolId: targetSchoolId,
+            studentId: createdStudent.id,
+            name: (doc.name as string) || 'Document',
+            type: (doc.type as string) || 'OTHER',
+            filePath: pathValue,
+            fileSize: Number(doc.fileSize || 0),
+            mimeType: (doc.mimeType as string) || 'application/octet-stream',
+          },
+        });
+      }
+    }
+
+    if (finalAcademicYearId) {
+      const metaFee = parsedMeta.fee;
+      let totalPaise = 0;
+      let discountPaise = 0;
+      let paidPaise = 0;
+      let feeStructureId: string | null = null;
+
+      if (finalClassId) {
+        const fs = await tx.feeStructure.findFirst({
+          where: {
+            classId: finalClassId,
+            academicYearId: finalAcademicYearId,
+            isActive: true,
+            ...(targetSchoolId ? { schoolId: targetSchoolId } : {}),
+          },
+          include: { items: true },
+        });
+        if (fs) {
+          feeStructureId = fs.id;
+          totalPaise = fs.items.reduce((sum, item) => sum + item.amountPaise, 0);
+        }
+      }
+
+      if (metaFee && Number(metaFee.amount) > 0) {
+        totalPaise = Math.round(Number(metaFee.amount) * 100);
+        discountPaise = Math.round(Number(metaFee.discount || 0) * 100);
+        paidPaise = Math.round(Number(metaFee.paidAmount || 0) * 100);
+      }
+
+      await tx.studentFee.create({
+        data: {
+          schoolId: targetSchoolId,
+          studentId: createdStudent.id,
+          feeStructureId,
+          academicYearId: finalAcademicYearId,
+          totalPaise,
+          discountPaise,
+          paidPaise,
+        },
+      });
+
+      if (paidPaise > 0 && metaFee) {
+        let rc = await tx.receiptCounter.findFirst({
+          where: { year, ...(targetSchoolId ? { schoolId: targetSchoolId } : {}) },
+        });
+        if (!rc) {
+          rc = await tx.receiptCounter.create({ data: { year, counter: 0, schoolId: targetSchoolId } });
+        }
+        const nextRc = rc.counter + 1;
+        await tx.receiptCounter.update({ where: { id: rc.id }, data: { counter: nextRc } });
+
+        let validFeeCategoryId: string | null = null;
+        if (typeof metaFee.feeCategoryId === 'string' && metaFee.feeCategoryId.trim()) {
+          const cat = await tx.feeCategory.findUnique({ where: { id: metaFee.feeCategoryId.trim() } });
+          if (cat) validFeeCategoryId = cat.id;
+        }
+        let validCollectorId: string | null = null;
+        if (userId) {
+          const collector = await tx.user.findUnique({ where: { id: userId } });
+          if (collector) validCollectorId = collector.id;
+        }
+
+        const netDue = Math.max(0, totalPaise - discountPaise);
+        await tx.feePayment.create({
+          data: {
+            schoolId: targetSchoolId,
+            receiptNumber: `REC-${year}-${String(nextRc).padStart(5, '0')}`,
+            studentId: createdStudent.id,
+            academicYearId: finalAcademicYearId,
+            feeCategoryId: validFeeCategoryId,
+            amountPaise: paidPaise,
+            paymentDate: new Date(),
+            paymentMethod: (metaFee.paymentMethod as string) || 'CASH',
+            previousDuePaise: netDue,
+            currentDuePaise: Math.max(0, netDue - paidPaise),
+            remarks: (metaFee.paymentReference as string) || 'Admission fee payment',
+            collectedById: validCollectorId,
+            status: 'COMPLETED',
+          },
+        });
+      }
+    }
+
+    return createdStudent;
   });
 
   await createAuditLog(userId, 'ADMISSION_APPROVED', 'Admission', id, `Enrolled: ${student.name}`, targetSchoolId);
   return student;
+}
+
+export async function deleteAdmission(id: string, userId: string, schoolId?: string) {
+  const db = getPrismaClient();
+  const admission = await db.admission.findUnique({ where: { id } });
+  if (!admission) throw new Error('Admission not found.');
+  if (schoolId && admission.schoolId && admission.schoolId !== schoolId) {
+    throw new Error('Access denied. Admission belongs to another school.');
+  }
+  await db.admission.delete({ where: { id } });
+  await createAuditLog(userId, 'ADMISSION_DELETED', 'Admission', id, `Deleted admission: ${admission.name}`, schoolId || admission.schoolId);
+  return true;
 }

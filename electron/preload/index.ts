@@ -148,6 +148,8 @@ const api = {
   exams: {
     list: (yearId?: string, classId?: string) => ipcRenderer.invoke('exams:list', yearId, classId),
     create: (data: unknown) => ipcRenderer.invoke('exams:create', data),
+    update: (id: string, data: unknown) => ipcRenderer.invoke('exams:update', id, data),
+    delete: (id: string) => ipcRenderer.invoke('exams:delete', id),
   },
 
   results: {
@@ -167,10 +169,15 @@ const api = {
 
   fees: {
     getCategories: () => ipcRenderer.invoke('fees:categories'),
+    createCategory: (data: unknown) => ipcRenderer.invoke('fees:categories:create', data),
     getStructures: (yearId?: string) => ipcRenderer.invoke('fees:structures', yearId),
     createStructure: (data: unknown) => ipcRenderer.invoke('fees:structures:create', data),
+    updateStructure: (id: string, data: unknown) => ipcRenderer.invoke('fees:structures:update', id, data),
+    deleteStructure: (id: string) => ipcRenderer.invoke('fees:structures:delete', id),
     getStudentFees: (studentId: string, yearId?: string) =>
       ipcRenderer.invoke('fees:student', studentId, yearId),
+    updateStudentFee: (studentId: string, yearId: string, data: unknown) =>
+      ipcRenderer.invoke('fees:student:update', studentId, yearId, data),
     recordPayment: (data: unknown) => ipcRenderer.invoke('fees:payment', data),
     getPayments: (filters?: unknown) => ipcRenderer.invoke('fees:payments', filters),
     getPayment: (id: string) => ipcRenderer.invoke('fees:payment:get', id),
@@ -192,6 +199,7 @@ const api = {
     wizard: (data: unknown) => ipcRenderer.invoke('admissions:wizard', data),
     draft: (data: unknown) => ipcRenderer.invoke('admissions:draft', data),
     approve: (id: string) => ipcRenderer.invoke('admissions:approve', id),
+    delete: (id: string) => ipcRenderer.invoke('admissions:delete', id),
   },
 
   settings: {
@@ -215,6 +223,8 @@ const api = {
     restore: (path: string) => ipcRenderer.invoke('backup:restore', path),
     selectFile: () => ipcRenderer.invoke('backup:select'),
     selectLocation: () => ipcRenderer.invoke('backup:selectLocation'),
+    getStorageInfo: () => ipcRenderer.invoke('backup:storageInfo'),
+    openFolder: (folderPath: string) => ipcRenderer.invoke('backup:openFolder', folderPath),
   },
 
   files: {

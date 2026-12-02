@@ -9,7 +9,6 @@ import {
   FileText,
   Save,
   CheckCircle2,
-  Download,
   Plus,
   Wallet,
 } from 'lucide-react';
@@ -19,8 +18,15 @@ import { PageHeader, LoadingSpinner, Badge } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
-import { Modal } from '../../components/ui/Modal';
-import { GENDER_OPTIONS, BLOOD_GROUPS, PAYMENT_METHODS, apiCall } from '../../utils/helpers';
+import { DocumentPreviewModal } from '../../components/ui/DocumentPreviewModal';
+import {
+  GENDER_OPTIONS,
+  BLOOD_GROUPS,
+  PAYMENT_METHODS,
+  apiCall,
+  getLocalFileUrl,
+  saveLocalUploadFile,
+} from '../../utils/helpers';
 
 const STUDENT_DOC_TYPES = [
   { value: 'STUDENT_AADHAAR', label: "Student's Aadhaar Card" },
@@ -248,27 +254,23 @@ export default function StudentFormPage() {
   };
 
   // Photo change handler
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showError('Photo must be less than 2MB');
+      return;
+    }
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = reader.result as string;
-      setForm((prev) => ({ ...prev, photoPath: dataUrl }));
-
-      try {
-        const buffer = await file.arrayBuffer();
-        await apiCall<string>(() =>
-          window.api.files.save(buffer, file.name, 'photos')
-        );
-      } catch {
-        // saved in memory
-      }
-      success('Photo updated & ready');
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    try {
+      const savedPath = await saveLocalUploadFile(file, 'photos');
+      setForm((prev) => ({ ...prev, photoPath: savedPath }));
+      success('Photo updated & saved locally');
+    } catch {
+      showError('Failed to save photo');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   // Document upload trigger
@@ -290,36 +292,29 @@ export default function StudentFormPage() {
     setTimeout(() => docInputRef.current?.click(), 100);
   };
 
-  const handleDocChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDocChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     const docType = activeDocType;
     if (!file || !docType) return;
+    if (file.size > 5 * 1024 * 1024) {
+      showError('Document must be less than 5MB');
+      return;
+    }
 
     const isOther = docType === 'OTHER';
     const label = isOther
       ? otherDocName || 'Other Document'
       : ALL_DOC_TYPES.find((d) => d.value === docType)?.label || docType;
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = reader.result as string;
-
-      try {
-        const buffer = await file.arrayBuffer();
-        await apiCall<string>(() =>
-          window.api.files.save(buffer, file.name, 'documents')
-        );
-      } catch {
-        // saved in memory
-      }
-
+    try {
+      const savedPath = await saveLocalUploadFile(file, 'documents');
       setDocuments((prev) => {
         // For OTHER type allow multiple, for others replace same type
         const filtered = isOther ? prev : prev.filter((d) => d.type !== docType);
         return filtered.concat({
           id: `${Date.now()}`,
           name: isOther ? label : file.name,
-          filePath: dataUrl,
+          filePath: savedPath,
           type: docType,
           docLabel: label,
           fileSize: file.size,
@@ -327,10 +322,12 @@ export default function StudentFormPage() {
         });
       });
       if (isOther) setOtherDocName('');
-      success(`${label} attached successfully`);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+      success(`${label} attached & saved locally`);
+    } catch {
+      showError('Failed to attach document');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const removeDoc = (idToRemove: string) => {
@@ -479,7 +476,7 @@ export default function StudentFormPage() {
               <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-primary-500/20 shadow-md bg-white dark:bg-gray-700 flex items-center justify-center">
                 {form.photoPath ? (
                   <img
-                    src={form.photoPath}
+                    src={getLocalFileUrl(form.photoPath)}
                     alt="Student"
                     className="w-full h-full object-cover"
                   />
@@ -1270,71 +1267,7 @@ export default function StudentFormPage() {
       />
 
       {/* In-App Document Viewer Modal */}
-      <Modal
-        isOpen={!!previewDoc}
-        onClose={() => setPreviewDoc(null)}
-        title={previewDoc?.name || 'Document Preview'}
-        size="xl"
-      >
-        {previewDoc && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between text-xs text-gray-500 pb-2 border-b border-gray-100 dark:border-gray-800">
-              <span>
-                Document Type:{' '}
-                <strong className="text-gray-700 dark:text-gray-300 font-semibold">
-                  {previewDoc.docLabel || previewDoc.type}
-                </strong>
-              </span>
-              {previewDoc.filePath && (
-                <a
-                  href={previewDoc.filePath}
-                  download={previewDoc.name}
-                  className="text-primary-600 hover:underline font-medium flex items-center gap-1 text-xs"
-                >
-                  <Download className="w-3.5 h-3.5" /> Download
-                </a>
-              )}
-            </div>
-
-            <div className="flex items-center justify-center min-h-[350px] max-h-[75vh] bg-gray-50 dark:bg-gray-800/40 rounded-xl p-2 overflow-auto border border-gray-100 dark:border-gray-800">
-              {previewDoc.filePath &&
-              (previewDoc.filePath.startsWith('data:image/') ||
-                /\.(png|jpe?g|webp|gif|svg)$/i.test(previewDoc.name)) ? (
-                <img
-                  src={previewDoc.filePath}
-                  alt={previewDoc.name}
-                  className="max-h-[70vh] max-w-full object-contain rounded-lg shadow-sm"
-                />
-              ) : previewDoc.filePath &&
-                (previewDoc.filePath.startsWith('data:application/pdf') ||
-                  previewDoc.filePath.startsWith('data:') ||
-                  /\.pdf$/i.test(previewDoc.name)) ? (
-                <embed
-                  src={previewDoc.filePath}
-                  type="application/pdf"
-                  className="w-full h-[70vh] rounded-lg border border-gray-200 dark:border-gray-700 bg-white"
-                />
-              ) : (
-                <div className="text-center p-8">
-                  <FileText className="w-16 h-16 text-primary-500 mx-auto mb-3" />
-                  <p className="font-semibold text-base text-gray-800 dark:text-gray-200">
-                    {previewDoc.name}
-                  </p>
-                  {previewDoc.filePath && (
-                    <a
-                      href={previewDoc.filePath}
-                      download={previewDoc.name}
-                      className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors"
-                    >
-                      <Download className="w-4 h-4" /> Download Document
-                    </a>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </Modal>
+      <DocumentPreviewModal doc={previewDoc} onClose={() => setPreviewDoc(null)} />
     </div>
   );
 }

@@ -44,10 +44,105 @@ export default function ReportsPage() {
   };
 
   const handleExportCSV = () => {
-    if (!reportData || !Array.isArray(reportData)) return;
-    exportToCSV(reportData as Record<string, unknown>[], [
-      { header: 'Data', key: 'name' },
-    ], `report-${activeReport}`);
+    if (!reportData) return;
+
+    if (activeReport === 'daily' && reportData.payments) {
+      const rows = (reportData.payments as any[]).map((p) => ({
+        receiptNumber: p.receiptNumber,
+        student: p.student?.name || '',
+        class: p.student?.class?.name || '',
+        amount: (p.amountPaise || 0) / 100,
+        method: p.paymentMethod || '',
+      }));
+      exportToCSV(
+        rows,
+        [
+          { header: 'Receipt No', key: 'receiptNumber' },
+          { header: 'Student', key: 'student' },
+          { header: 'Class', key: 'class' },
+          { header: 'Amount', key: 'amount' },
+          { header: 'Method', key: 'method' },
+        ],
+        `report-${activeReport}`
+      );
+      return;
+    }
+
+    if (activeReport === 'monthly') {
+      exportToCSV(
+        [{ month: reportData.month, count: reportData.count || 0, total: (reportData.totalPaise || 0) / 100 }],
+        [
+          { header: 'Month', key: 'month' },
+          { header: 'Payments', key: 'count' },
+          { header: 'Total Amount', key: 'total' },
+        ],
+        `report-${activeReport}`
+      );
+      return;
+    }
+
+    if (!Array.isArray(reportData) || reportData.length === 0) return;
+
+    if (activeReport === 'pending') {
+      const rows = reportData.map((r: any) => ({
+        student: r.student?.name || '',
+        admissionNumber: r.student?.admissionNumber || '',
+        class: r.student?.class?.name || '',
+        total: (r.totalPaise || 0) / 100,
+        paid: (r.paidPaise || 0) / 100,
+        pending: (r.pendingPaise || 0) / 100,
+      }));
+      exportToCSV(
+        rows,
+        [
+          { header: 'Student', key: 'student' },
+          { header: 'Admission No', key: 'admissionNumber' },
+          { header: 'Class', key: 'class' },
+          { header: 'Total', key: 'total' },
+          { header: 'Paid', key: 'paid' },
+          { header: 'Pending', key: 'pending' },
+        ],
+        `report-${activeReport}`
+      );
+    } else if (activeReport === 'classwise') {
+      const rows = reportData.map((r: any) => ({
+        class: r.class || '',
+        total: (r.totalPaise || 0) / 100,
+        collected: (r.collectedPaise || 0) / 100,
+        pending: (r.pendingPaise || 0) / 100,
+      }));
+      exportToCSV(
+        rows,
+        [
+          { header: 'Class', key: 'class' },
+          { header: 'Total', key: 'total' },
+          { header: 'Collected', key: 'collected' },
+          { header: 'Pending', key: 'pending' },
+        ],
+        `report-${activeReport}`
+      );
+    } else {
+      const rows = reportData.map((r: any) => ({
+        student: r.student?.name || '',
+        class: r.student?.class?.name || '',
+        section: r.student?.section?.name || '',
+        workingDays: r.workingDays || 0,
+        present: r.present || 0,
+        percentage: r.percentage || 0,
+      }));
+      exportToCSV(
+        rows,
+        [
+          { header: 'Student', key: 'student' },
+          { header: 'Class', key: 'class' },
+          { header: 'Section', key: 'section' },
+          { header: 'Working Days', key: 'workingDays' },
+          { header: 'Present', key: 'present' },
+          { header: 'Percentage', key: 'percentage' },
+        ],
+        `report-${activeReport}`
+      );
+    }
   };
 
   return (
@@ -91,12 +186,82 @@ export default function ReportsPage() {
             <StatCard title="Monthly Collection" value={formatCurrency((reportData as { totalPaise: number }).totalPaise)} icon={<Download className="w-6 h-6" />} />
           )}
 
-          {Array.isArray(reportData) && (
-            <table className="w-full text-sm mt-4">
+          {activeReport === 'pending' && Array.isArray(reportData) && (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="text-left p-2">Student</th>
+                  <th className="text-left p-2">Class</th>
+                  <th className="text-right p-2">Total</th>
+                  <th className="text-right p-2">Paid</th>
+                  <th className="text-right p-2">Pending</th>
+                </tr>
+              </thead>
               <tbody>
-                {reportData.map((row: Record<string, unknown>, i: number) => (
+                {reportData.length === 0 ? (
+                  <tr><td colSpan={5} className="p-4 text-center text-gray-500">No pending fees</td></tr>
+                ) : reportData.map((row: any, i: number) => (
                   <tr key={i} className="border-b border-gray-100">
-                    <td className="p-2">{JSON.stringify(row).slice(0, 200)}</td>
+                    <td className="p-2 font-medium">{row.student?.name || '-'}</td>
+                    <td className="p-2">{row.student?.class?.name || '-'}</td>
+                    <td className="p-2 text-right">{formatCurrency(row.totalPaise || 0)}</td>
+                    <td className="p-2 text-right text-green-600">{formatCurrency(row.paidPaise || 0)}</td>
+                    <td className="p-2 text-right text-orange-600 font-semibold">{formatCurrency(row.pendingPaise || 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {activeReport === 'classwise' && Array.isArray(reportData) && (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="text-left p-2">Class</th>
+                  <th className="text-right p-2">Total</th>
+                  <th className="text-right p-2">Collected</th>
+                  <th className="text-right p-2">Pending</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reportData.length === 0 ? (
+                  <tr><td colSpan={4} className="p-4 text-center text-gray-500">No class fee data</td></tr>
+                ) : reportData.map((row: any, i: number) => (
+                  <tr key={i} className="border-b border-gray-100">
+                    <td className="p-2 font-medium">Class {row.class}</td>
+                    <td className="p-2 text-right">{formatCurrency(row.totalPaise || 0)}</td>
+                    <td className="p-2 text-right text-green-600">{formatCurrency(row.collectedPaise || 0)}</td>
+                    <td className="p-2 text-right text-orange-600 font-semibold">{formatCurrency(row.pendingPaise || 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {(activeReport === 'student' || activeReport === 'low') && Array.isArray(reportData) && (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="text-left p-2">Student</th>
+                  <th className="text-left p-2">Class</th>
+                  <th className="text-right p-2">Working Days</th>
+                  <th className="text-right p-2">Present</th>
+                  <th className="text-right p-2">Attendance %</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reportData.length === 0 ? (
+                  <tr><td colSpan={5} className="p-4 text-center text-gray-500">No attendance records found</td></tr>
+                ) : reportData.map((row: any, i: number) => (
+                  <tr key={i} className="border-b border-gray-100">
+                    <td className="p-2 font-medium">{row.student?.name || '-'}</td>
+                    <td className="p-2">
+                      {row.student?.class?.name ? `Class ${row.student.class.name}` : '-'}
+                      {row.student?.section?.name ? ` (${row.student.section.name})` : ''}
+                    </td>
+                    <td className="p-2 text-right">{row.workingDays ?? 0}</td>
+                    <td className="p-2 text-right text-green-600">{row.present ?? 0}</td>
+                    <td className="p-2 text-right font-semibold">{row.percentage ?? 0}%</td>
                   </tr>
                 ))}
               </tbody>

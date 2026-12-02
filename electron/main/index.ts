@@ -2,6 +2,7 @@ import { app, BrowserWindow, shell, protocol, net } from 'electron';
 import path from 'path';
 import { registerIpcHandlers, cleanupSession } from './ipc';
 import { initializeDatabase, disconnectDatabase } from '../../server/database/client';
+import { autoBackupIfEnabled } from '../../server/services/file.service';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -48,20 +49,24 @@ async function createWindow(): Promise<void> {
 import { pathToFileURL } from 'url';
 
 // Register a safe custom protocol to serve uploaded files.
-// Usage in renderer: <img src="localfile://C:/path/to/file.jpg" />
+// Usage in renderer: <img src="localfile:///C:/path/to/file.jpg" />
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'localfile', privileges: { secure: true, standard: false, supportFetchAPI: true, bypassCSP: true } },
+  { scheme: 'localfile', privileges: { secure: true, standard: false, supportFetchAPI: true, bypassCSP: true, corsEnabled: true } },
 ]);
 
 app.whenReady().then(async () => {
   // Serve local filesystem files via localfile:// protocol
   protocol.handle('localfile', (request) => {
     try {
-      let rawPath = request.url.replace(/^localfile:\/\//i, '');
+      let rawPath = request.url.replace(/^localfile:\/{2,3}/i, '');
       rawPath = decodeURIComponent(rawPath);
-      // Remove leading slash before drive letter on Windows (e.g., /C:/path -> C:/path)
-      if (process.platform === 'win32' && /^\/[a-zA-Z]:/.test(rawPath)) {
-        rawPath = rawPath.slice(1);
+      if (process.platform === 'win32') {
+        if (/^\/[a-zA-Z]:/.test(rawPath)) {
+          rawPath = rawPath.slice(1);
+        } else if (/^[a-zA-Z]\//.test(rawPath)) {
+          // Restore drive-letter colon if Chromium parsed C: as host:port and stripped ':'
+          rawPath = `${rawPath[0]}:${rawPath.slice(1)}`;
+        }
       }
       return net.fetch(pathToFileURL(rawPath).toString());
     } catch (e) {
@@ -81,15 +86,23 @@ app.whenReady().then(async () => {
   });
 });
 
-app.on('window-all-closed', async () => {
+let shutdownDone = false;
+async function gracefulShutdown(): Promise<void> {
+  if (shutdownDone) return;
+  shutdownDone = true;
+  await autoBackupIfEnabled();
   await disconnectDatabase();
+}
+
+app.on('window-all-closed', async () => {
+  await gracefulShutdown();
   if (process.platform !== 'darwin') {
     app.quit();
   }
 });
 
 app.on('before-quit', async () => {
-  await disconnectDatabase();
+  await gracefulShutdown();
 });
 
 export { mainWindow };

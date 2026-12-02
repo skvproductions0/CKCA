@@ -315,6 +315,33 @@ export async function createSchool(data: Record<string, any>, creatorUserId: str
     },
   });
 
+  // Automatically seed default Grading Rules & Fee Categories for this school
+  await db.gradingRule.createMany({
+    data: [
+      { schoolId: school.id, grade: 'A+', minPercent: 90, maxPercent: 100, sortOrder: 1 },
+      { schoolId: school.id, grade: 'A', minPercent: 80, maxPercent: 89.99, sortOrder: 2 },
+      { schoolId: school.id, grade: 'B+', minPercent: 70, maxPercent: 79.99, sortOrder: 3 },
+      { schoolId: school.id, grade: 'B', minPercent: 60, maxPercent: 69.99, sortOrder: 4 },
+      { schoolId: school.id, grade: 'C', minPercent: 50, maxPercent: 59.99, sortOrder: 5 },
+      { schoolId: school.id, grade: 'D', minPercent: 40, maxPercent: 49.99, sortOrder: 6 },
+      { schoolId: school.id, grade: 'F', minPercent: 0, maxPercent: 39.99, sortOrder: 7 },
+    ],
+  });
+
+  await db.feeCategory.createMany({
+    data: [
+      { schoolId: school.id, name: 'Admission Fee', sortOrder: 1 },
+      { schoolId: school.id, name: 'Tuition Fee', sortOrder: 2 },
+      { schoolId: school.id, name: 'Annual Fee', sortOrder: 3 },
+      { schoolId: school.id, name: 'Examination Fee', sortOrder: 4 },
+      { schoolId: school.id, name: 'Transport Fee', sortOrder: 5 },
+      { schoolId: school.id, name: 'Computer Fee', sortOrder: 6 },
+      { schoolId: school.id, name: 'Library Fee', sortOrder: 7 },
+      { schoolId: school.id, name: 'Sports Fee', sortOrder: 8 },
+      { schoolId: school.id, name: 'Other Fee', sortOrder: 9 },
+    ],
+  });
+
   await createAuditLog(
     creatorUserId,
     'SCHOOL_CREATED',

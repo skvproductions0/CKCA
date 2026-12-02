@@ -1,6 +1,7 @@
 import { getPrismaClient } from '../database/client';
 import { createAuditLog } from './auth.service';
 import { checkSchoolLimits } from './feature.service';
+import { deleteManagedUploadFile } from './file.service';
 import {
   generateAdmissionNumber,
   generateStudentId,
@@ -65,7 +66,9 @@ export async function getStudents(filters: StudentFilters = {}, schoolId?: strin
         class: true,
         section: true,
         academicYear: true,
-        studentFees: true,
+        studentFees: filters.academicYearId
+          ? { where: { academicYearId: filters.academicYearId } }
+          : true,
       },
       orderBy: { createdAt: 'desc' },
       skip,
@@ -74,12 +77,17 @@ export async function getStudents(filters: StudentFilters = {}, schoolId?: strin
     db.student.count({ where }),
   ]);
 
+  const computePending = (fee?: { totalPaise: number; paidPaise: number; discountPaise?: number; previousDuePaise?: number }) => {
+    if (!fee) return 0;
+    return Math.max(0, fee.totalPaise + (fee.previousDuePaise || 0) - fee.paidPaise - (fee.discountPaise || 0));
+  };
+
   let filteredStudents = students;
   if (filters.feeStatus) {
     filteredStudents = students.filter(s => {
       const fee = s.studentFees[0];
       if (!fee) return filters.feeStatus === 'pending';
-      const pending = fee.totalPaise - fee.paidPaise;
+      const pending = computePending(fee);
       if (filters.feeStatus === 'paid') return pending <= 0;
       if (filters.feeStatus === 'partial') return pending > 0 && fee.paidPaise > 0;
       return pending > 0;
@@ -89,9 +97,7 @@ export async function getStudents(filters: StudentFilters = {}, schoolId?: strin
   return {
     students: filteredStudents.map(s => ({
       ...s,
-      pendingFeePaise: s.studentFees[0]
-        ? s.studentFees[0].totalPaise - s.studentFees[0].paidPaise
-        : 0,
+      pendingFeePaise: computePending(s.studentFees[0]),
     })),
     total,
     page,
@@ -107,7 +113,7 @@ export async function getStudentById(id: string, schoolId?: string) {
       class: true,
       section: true,
       academicYear: true,
-      studentFees: { include: { feeStructure: { include: { items: { include: { feeCategory: true } } } } } },
+      studentFees: { include: { feeStructure: { include: { items: { include: { feeCategory: true } } } }, academicYear: true } },
       feePayments: { orderBy: { paymentDate: 'desc' }, include: { feeCategory: true, collectedBy: { select: { fullName: true } } } },
       attendances: { orderBy: { date: 'desc' }, take: 30 },
       results: { include: { exam: true, subject: true }, orderBy: { createdAt: 'desc' } },
@@ -118,7 +124,16 @@ export async function getStudentById(id: string, schoolId?: string) {
   if (schoolId && student.schoolId && student.schoolId !== schoolId) {
     throw new Error('Student not found.');
   }
-  return student;
+  const activityLogs = await db.auditLog.findMany({
+    where: {
+      entity: 'Student',
+      entityId: id,
+    },
+    include: { user: { select: { fullName: true, username: true } } },
+    orderBy: { createdAt: 'desc' },
+    take: 30,
+  });
+  return { ...student, activityLogs };
 }
 
 export async function createStudent(data: Record<string, unknown>, userId: string, schoolId?: string) {
@@ -191,6 +206,20 @@ export async function createStudent(data: Record<string, unknown>, userId: strin
     raw.sectionId = sectionId;
     raw.academicYearId = academicYearId;
 
+    if (raw.dateOfBirth) {
+      const d = new Date(raw.dateOfBirth as string | Date);
+      raw.dateOfBirth = isNaN(d.getTime()) ? null : d;
+    } else {
+      raw.dateOfBirth = null;
+    }
+
+    if (raw.admissionDate) {
+      const d = new Date(raw.admissionDate as string | Date);
+      raw.admissionDate = isNaN(d.getTime()) ? null : d;
+    } else {
+      raw.admissionDate = null;
+    }
+
     type StudentCreateInput = Parameters<typeof db.student.create>[0]['data'];
     const student = await db.student.create({
       data: {
@@ -208,6 +237,7 @@ export async function createStudent(data: Record<string, unknown>, userId: strin
         if (!pathValue) continue;
         await db.document.create({
           data: {
+            ...(targetSchoolId ? { schoolId: targetSchoolId } : {}),
             studentId: student.id,
             name: (doc.name as string) || 'Document',
             type: (doc.type as string) || 'OTHER',
@@ -221,10 +251,80 @@ export async function createStudent(data: Record<string, unknown>, userId: strin
 
     // Create student fee record if academic year is set
     if (student.academicYearId) {
-      await createStudentFeeRecord(student.id, student.academicYearId, student.classId || undefined, schoolId);
+      const overrideTotalPaise =
+        initialPayment?.collectFee && typeof initialPayment.totalAmount === 'number' && initialPayment.totalAmount > 0
+          ? rupeesToPaise(initialPayment.totalAmount)
+          : undefined;
+
+      await createStudentFeeRecord(
+        student.id,
+        student.academicYearId,
+        student.classId || undefined,
+        targetSchoolId,
+        overrideTotalPaise
+      );
+
+      if (initialPayment?.collectFee && initialPayment.paidAmount && initialPayment.paidAmount > 0) {
+        const paidPaise = rupeesToPaise(initialPayment.paidAmount);
+        let receiptCounter = await db.receiptCounter.findFirst({
+          where: { year, ...(targetSchoolId ? { schoolId: targetSchoolId } : {}) },
+        });
+        if (!receiptCounter) {
+          receiptCounter = await db.receiptCounter.create({
+            data: { year, counter: 0, ...(targetSchoolId ? { schoolId: targetSchoolId } : {}) },
+          });
+        }
+        const nextReceiptCounter = receiptCounter.counter + 1;
+        await db.receiptCounter.update({
+          where: { id: receiptCounter.id },
+          data: { counter: nextReceiptCounter },
+        });
+
+        const studentFee = await db.studentFee.findUnique({
+          where: { studentId_academicYearId: { studentId: student.id, academicYearId: student.academicYearId } },
+        });
+        const totalDue = studentFee ? studentFee.totalPaise + (studentFee.previousDuePaise || 0) - (studentFee.discountPaise || 0) : 0;
+
+        let validCollectedById: string | null = null;
+        if (userId) {
+          const collector = await db.user.findUnique({ where: { id: userId } });
+          if (collector) validCollectedById = collector.id;
+        }
+
+        let validFeeCategoryId: string | null = null;
+        if (initialPayment.feeCategoryId) {
+          const cat = await db.feeCategory.findUnique({ where: { id: initialPayment.feeCategoryId } });
+          if (cat) validFeeCategoryId = cat.id;
+        }
+
+        await db.feePayment.create({
+          data: {
+            ...(targetSchoolId ? { schoolId: targetSchoolId } : {}),
+            receiptNumber: `REC-${year}-${String(nextReceiptCounter).padStart(5, '0')}`,
+            studentId: student.id,
+            academicYearId: student.academicYearId,
+            feeCategoryId: validFeeCategoryId,
+            amountPaise: paidPaise,
+            paymentDate: initialPayment.paymentDate ? new Date(initialPayment.paymentDate) : new Date(),
+            paymentMethod: (initialPayment.paymentMethod || 'CASH') as 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'OTHER',
+            previousDuePaise: totalDue,
+            currentDuePaise: Math.max(0, totalDue - paidPaise),
+            remarks: initialPayment.remarks || 'Admission fee payment',
+            collectedById: validCollectedById,
+            status: 'COMPLETED',
+          },
+        });
+
+        if (studentFee) {
+          await db.studentFee.update({
+            where: { id: studentFee.id },
+            data: { paidPaise: studentFee.paidPaise + paidPaise },
+          });
+        }
+      }
     }
 
-    await createAuditLog(userId, 'STUDENT_CREATED', 'Student', student.id, `Created student: ${student.name}`, schoolId);
+    await createAuditLog(userId, 'STUDENT_CREATED', 'Student', student.id, `Created student: ${student.name}`, targetSchoolId);
     return student;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -335,6 +435,7 @@ export async function updateStudent(id: string, data: Record<string, unknown>, u
           if (!pathValue) continue;
           await tx.document.create({
             data: {
+              ...(schoolId || existing.schoolId ? { schoolId: schoolId || existing.schoolId } : {}),
               studentId: id,
               name: (doc.name as string) || 'Document',
               type: (doc.type as string) || 'OTHER',
@@ -349,7 +450,39 @@ export async function updateStudent(id: string, data: Record<string, unknown>, u
       return updated;
     });
 
-    await createAuditLog(userId, 'STUDENT_UPDATED', 'Student', id, `Updated student: ${student.name}`);
+    if (student.academicYearId) {
+      const targetSchoolId = schoolId || existing.schoolId || undefined;
+      const existingFee = await db.studentFee.findUnique({
+        where: { studentId_academicYearId: { studentId: id, academicYearId: student.academicYearId } },
+      });
+      if (!existingFee) {
+        await createStudentFeeRecord(id, student.academicYearId, student.classId || undefined, targetSchoolId);
+      } else if (classId !== existing.classId && existingFee.paidPaise === 0) {
+        let newStructureId: string | null = null;
+        let newTotalPaise = existingFee.totalPaise;
+        if (classId) {
+          const fs = await db.feeStructure.findFirst({
+            where: {
+              classId,
+              academicYearId: student.academicYearId,
+              isActive: true,
+              ...(targetSchoolId ? { schoolId: targetSchoolId } : {}),
+            },
+            include: { items: true },
+          });
+          if (fs) {
+            newStructureId = fs.id;
+            newTotalPaise = fs.items.reduce((sum, item) => sum + item.amountPaise, 0);
+          }
+        }
+        await db.studentFee.update({
+          where: { id: existingFee.id },
+          data: { feeStructureId: newStructureId, totalPaise: newTotalPaise },
+        });
+      }
+    }
+
+    await createAuditLog(userId, 'STUDENT_UPDATED', 'Student', id, `Updated student: ${student.name}`, schoolId || existing.schoolId);
     return student;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -453,14 +586,22 @@ export async function restoreStudent(id: string, userId: string, schoolId?: stri
 
 export async function permanentDeleteStudent(id: string, userId: string, schoolId?: string) {
   const db = getPrismaClient();
-  const student = await db.student.findUnique({ where: { id } });
+  const student = await db.student.findUnique({
+    where: { id },
+    include: { documents: { select: { filePath: true } } },
+  });
   if (!student) throw new Error('Student not found');
   if (schoolId && student.schoolId && student.schoolId !== schoolId) {
     throw new Error('Student not found');
   }
 
+  const filesToDelete = [
+    student.photoPath,
+    ...student.documents.map((d) => d.filePath),
+  ];
+
   await db.$transaction(async (tx) => {
-    await tx.admission.updateMany({ where: { studentId: id }, data: { studentId: null } });
+    await tx.admission.deleteMany({ where: { studentId: id } });
     await tx.document.deleteMany({ where: { studentId: id } });
     await tx.result.deleteMany({ where: { studentId: id } });
     await tx.attendance.deleteMany({ where: { studentId: id } });
@@ -469,6 +610,7 @@ export async function permanentDeleteStudent(id: string, userId: string, schoolI
     await tx.student.delete({ where: { id } });
   });
 
+  filesToDelete.forEach(deleteManagedUploadFile);
   await createAuditLog(userId, 'STUDENT_DELETED_PERMANENTLY', 'Student', id, `Permanently deleted student: ${student.name}`, schoolId);
   return { success: true, id };
 }
@@ -483,7 +625,12 @@ export async function emptyRecycleBin(userId: string, schoolId?: string) {
       ],
       ...(schoolId ? { schoolId } : {}),
     },
-    select: { id: true, name: true },
+    select: {
+      id: true,
+      name: true,
+      photoPath: true,
+      documents: { select: { filePath: true } },
+    },
   });
 
   if (deletedStudents.length === 0) {
@@ -491,9 +638,13 @@ export async function emptyRecycleBin(userId: string, schoolId?: string) {
   }
 
   const ids = deletedStudents.map((s) => s.id);
+  const filesToDelete = deletedStudents.flatMap((s) => [
+    s.photoPath,
+    ...s.documents.map((d) => d.filePath),
+  ]);
 
   await db.$transaction(async (tx) => {
-    await tx.admission.updateMany({ where: { studentId: { in: ids } }, data: { studentId: null } });
+    await tx.admission.deleteMany({ where: { studentId: { in: ids } } });
     await tx.document.deleteMany({ where: { studentId: { in: ids } } });
     await tx.result.deleteMany({ where: { studentId: { in: ids } } });
     await tx.attendance.deleteMany({ where: { studentId: { in: ids } } });
@@ -501,6 +652,8 @@ export async function emptyRecycleBin(userId: string, schoolId?: string) {
     await tx.studentFee.deleteMany({ where: { studentId: { in: ids } } });
     await tx.student.deleteMany({ where: { id: { in: ids } } });
   });
+
+  filesToDelete.forEach(deleteManagedUploadFile);
 
   await createAuditLog(userId, 'RECYCLE_BIN_EMPTIED', 'Student', 'ALL', `Emptied Recycle Bin (${deletedStudents.length} students permanently deleted)`, schoolId);
   return { count: deletedStudents.length };

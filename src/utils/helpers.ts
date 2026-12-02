@@ -93,9 +93,45 @@ export async function apiCall<T>(fn: () => Promise<{ success: boolean; data?: T;
 
 export function getLocalFileUrl(filePath?: string | null): string {
   if (!filePath) return '';
-  if (filePath.startsWith('http://') || filePath.startsWith('https://') || filePath.startsWith('data:') || filePath.startsWith('localfile://')) {
+  if (filePath.startsWith('http://') || filePath.startsWith('https://') || filePath.startsWith('data:')) {
     return filePath;
   }
-  const cleanPath = filePath.replace(/\\/g, '/');
-  return `localfile://${cleanPath}`;
+  if (filePath.startsWith('localfile://')) {
+    const rest = filePath.slice('localfile://'.length).replace(/\\/g, '/').replace(/^\/+/, '');
+    return `localfile:///${rest}`;
+  }
+  const cleanPath = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const encoded = encodeURI(cleanPath).replace(/#/g, '%23').replace(/\?/g, '%3F');
+  return `localfile:///${encoded}`;
+}
+
+/**
+ * Save a user-selected File to the local uploads folder via Electron IPC,
+ * falling back to an inline data URL when running outside Electron.
+ */
+export async function saveLocalUploadFile(file: File, subfolder: string): Promise<string> {
+  if (typeof window !== 'undefined' && window.api?.files?.save) {
+    try {
+      const buffer = await file.arrayBuffer();
+      const savedPath = await apiCall<string>(() =>
+        window.api.files.save(buffer, file.name, subfolder)
+      );
+      if (savedPath) return savedPath;
+    } catch {
+      // Fall back to inline data URL if IPC save is unavailable
+    }
+  }
+
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Failed to read file'));
+      }
+    };
+    reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
 }

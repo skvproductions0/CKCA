@@ -64,7 +64,12 @@ export default function PaymentFormPage() {
   const [selectedSectionId, setSelectedSectionId] = useState<string>('');
   const [studentSearchQuery, setStudentSearchQuery] = useState<string>('');
 
-  const [studentFees, setStudentFees] = useState<{ totalPaise: number; paidPaise: number } | null>(null);
+  const [studentFees, setStudentFees] = useState<{
+    totalPaise: number;
+    paidPaise: number;
+    discountPaise?: number;
+    previousDuePaise?: number;
+  } | null>(null);
   const [lastPayment, setLastPayment] = useState<Record<string, unknown> | null>(null);
 
   const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm<PaymentForm>({
@@ -125,7 +130,12 @@ export default function PaymentFormPage() {
   const loadStudentFees = async (studentId: string) => {
     try {
       const fees = await apiCall(() => window.api.fees.getStudentFees(studentId, academicYear?.id));
-      const feeList = fees as { totalPaise: number; paidPaise: number }[];
+      const feeList = fees as {
+        totalPaise: number;
+        paidPaise: number;
+        discountPaise?: number;
+        previousDuePaise?: number;
+      }[];
       setStudentFees(feeList[0] || null);
     } catch {
       setStudentFees(null);
@@ -201,7 +211,15 @@ export default function PaymentFormPage() {
     setValue('remarks', '');
   };
 
-  const pendingPaise = studentFees ? Math.max(0, studentFees.totalPaise - studentFees.paidPaise) : 0;
+  const pendingPaise = studentFees
+    ? Math.max(
+        0,
+        studentFees.totalPaise +
+          (studentFees.previousDuePaise || 0) -
+          studentFees.paidPaise -
+          (studentFees.discountPaise || 0)
+      )
+    : 0;
   const pendingRupees = pendingPaise / 100;
 
   const currentClassSections = useMemo(() => {

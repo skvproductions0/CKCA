@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, Badge } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/Modal';
 import { formatDate, apiCall } from '../../utils/helpers';
 
 export default function AdmissionsPage() {
@@ -13,6 +14,7 @@ export default function AdmissionsPage() {
   const navigate = useNavigate();
   const [admissions, setAdmissions] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
 
   useEffect(() => { loadData(); }, [academicYear?.id]);
 
@@ -35,6 +37,18 @@ export default function AdmissionsPage() {
       loadData();
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to approve');
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteId) return;
+    try {
+      await apiCall(() => window.api.admissions.delete(deleteId));
+      success('Admission deleted');
+      setDeleteId(null);
+      loadData();
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to delete admission');
     }
   };
 
@@ -73,7 +87,17 @@ export default function AdmissionsPage() {
                 <td className="p-4">{formatDate(a.admissionDate as string)}</td>
                 <td className="p-4"><Badge variant={a.status === 'ENROLLED' ? 'success' : a.status === 'PENDING' ? 'warning' : 'info'}>{a.status as string}</Badge></td>
                 <td className="p-4 text-right">
-                  {a.status === 'PENDING' && <Button size="sm" onClick={() => handleApprove(a.id as string)}>Approve</Button>}
+                  <div className="flex justify-end items-center gap-2">
+                    {a.status === 'PENDING' && <Button size="sm" onClick={() => handleApprove(a.id as string)}>Approve</Button>}
+                    <button
+                      type="button"
+                      onClick={() => setDeleteId(a.id as string)}
+                      className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
+                      title="Delete Admission"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -81,6 +105,14 @@ export default function AdmissionsPage() {
         </table>
         {admissions.length === 0 && <p className="p-8 text-center text-gray-500">No admissions yet</p>}
       </div>
+
+      <ConfirmDialog
+        isOpen={!!deleteId}
+        onClose={() => setDeleteId(null)}
+        onConfirm={handleDelete}
+        title="Delete Admission"
+        message="Are you sure you want to delete this admission record?"
+      />
     </div>
   );
 }

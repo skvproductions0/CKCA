@@ -11,7 +11,6 @@ import {
   Save,
   FileText,
   Eye,
-  Download,
   Plus,
   CheckCircle2,
 } from 'lucide-react';
@@ -20,8 +19,14 @@ import { PageHeader, LoadingSpinner } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
-import { Modal } from '../../components/ui/Modal';
-import { GENDER_OPTIONS, BLOOD_GROUPS, apiCall, getLocalFileUrl } from '../../utils/helpers';
+import { DocumentPreviewModal } from '../../components/ui/DocumentPreviewModal';
+import {
+  GENDER_OPTIONS,
+  BLOOD_GROUPS,
+  apiCall,
+  getLocalFileUrl,
+  saveLocalUploadFile,
+} from '../../utils/helpers';
 
 const TEACHER_SUBJECTS = [
   'Mathematics',
@@ -176,20 +181,22 @@ export default function TeacherFormPage() {
     }
   };
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) {
       showError('Photo must be less than 2MB');
       return;
     }
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setForm((prev) => ({ ...prev, photoPath: reader.result as string }));
+    try {
+      const savedPath = await saveLocalUploadFile(file, 'photos');
+      setForm((prev) => ({ ...prev, photoPath: savedPath }));
       success('Photo attached');
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    } catch {
+      showError('Failed to save photo');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const triggerDocUpload = (type: string) => {
@@ -212,7 +219,7 @@ export default function TeacherFormPage() {
     docInputRef.current?.click();
   };
 
-  const handleDocChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDocChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !activeDocType) return;
     if (file.size > 5 * 1024 * 1024) {
@@ -226,13 +233,13 @@ export default function TeacherFormPage() {
         ? pendingOtherName.trim() || 'Other Document'
         : docTypeInfo?.label || activeDocType;
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
+    try {
+      const savedPath = await saveLocalUploadFile(file, 'documents');
       const newDoc: DocItem = {
         id: `${Date.now()}-${Math.random()}`,
         name: file.name,
         type: activeDocType,
-        filePath: reader.result as string,
+        filePath: savedPath,
         fileSize: file.size,
         mimeType: file.type || 'application/octet-stream',
         docLabel: label,
@@ -244,9 +251,11 @@ export default function TeacherFormPage() {
       ]);
       success(`${label} attached`);
       setActiveDocType(null);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    } catch {
+      showError('Failed to attach document');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const removeDoc = (id: string) => {
@@ -837,71 +846,7 @@ export default function TeacherFormPage() {
       />
 
       {/* In-App Document Viewer Modal */}
-      <Modal
-        isOpen={!!previewDoc}
-        onClose={() => setPreviewDoc(null)}
-        title={previewDoc?.name || 'Document Preview'}
-        size="xl"
-      >
-        {previewDoc && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between text-xs text-gray-500 pb-2 border-b border-gray-100 dark:border-gray-800">
-              <span>
-                Document Type:{' '}
-                <strong className="text-gray-700 dark:text-gray-300 font-semibold">
-                  {previewDoc.docLabel || previewDoc.type}
-                </strong>
-              </span>
-              {previewDoc.filePath && (
-                <a
-                  href={previewDoc.filePath}
-                  download={previewDoc.name}
-                  className="text-primary-600 hover:underline font-medium flex items-center gap-1 text-xs"
-                >
-                  <Download className="w-3.5 h-3.5" /> Download
-                </a>
-              )}
-            </div>
-
-            <div className="flex items-center justify-center min-h-[350px] max-h-[75vh] bg-gray-50 dark:bg-gray-800/40 rounded-xl p-2 overflow-auto border border-gray-100 dark:border-gray-800">
-              {previewDoc.filePath &&
-              (previewDoc.filePath.startsWith('data:image/') ||
-                /\.(png|jpe?g|webp|gif|svg)$/i.test(previewDoc.name)) ? (
-                <img
-                  src={previewDoc.filePath}
-                  alt={previewDoc.name}
-                  className="max-h-[70vh] max-w-full object-contain rounded-lg shadow-sm"
-                />
-              ) : previewDoc.filePath &&
-                (previewDoc.filePath.startsWith('data:application/pdf') ||
-                  previewDoc.filePath.startsWith('data:') ||
-                  /\.pdf$/i.test(previewDoc.name)) ? (
-                <embed
-                  src={previewDoc.filePath}
-                  type="application/pdf"
-                  className="w-full h-[70vh] rounded-lg border border-gray-200 dark:border-gray-700 bg-white"
-                />
-              ) : (
-                <div className="text-center p-8">
-                  <FileText className="w-16 h-16 text-primary-500 mx-auto mb-3" />
-                  <p className="font-semibold text-base text-gray-800 dark:text-gray-200">
-                    {previewDoc.name}
-                  </p>
-                  {previewDoc.filePath && (
-                    <a
-                      href={previewDoc.filePath}
-                      download={previewDoc.name}
-                      className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors"
-                    >
-                      <Download className="w-4 h-4" /> Download Document
-                    </a>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </Modal>
+      <DocumentPreviewModal doc={previewDoc} onClose={() => setPreviewDoc(null)} />
     </div>
   );
 }

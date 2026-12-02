@@ -5,9 +5,10 @@ import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, Badge } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
+import { Input } from '../../components/ui/Input';
 import { Modal, TypeConfirmDialog } from '../../components/ui/Modal';
-import { formatCurrency, formatDate, apiCall, getLocalFileUrl } from '../../utils/helpers';
-import { generateReceiptPDF } from '../../utils/pdf';
+import { formatCurrency, formatDate, formatDateTime, apiCall, getLocalFileUrl } from '../../utils/helpers';
+import { generateReceiptPDF, generateReportCardPDF } from '../../utils/pdf';
 
 const tabs = [
   { id: 'overview', label: 'Overview', icon: User },
@@ -76,10 +77,14 @@ export default function StudentProfilePage() {
   const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'overview');
   const [loading, setLoading] = useState(true);
   const [showDelete, setShowDelete] = useState(false);
+  const [permanentDeleteMode, setPermanentDeleteMode] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<{ name: string; type: string; filePath?: string } | null>(null);
   const [docDataUrl, setDocDataUrl] = useState<string | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(false);
+  const [showFeeEdit, setShowFeeEdit] = useState(false);
+  const [savingFeeEdit, setSavingFeeEdit] = useState(false);
+  const [feeEditForm, setFeeEditForm] = useState({ total: '0', discount: '0', previousDue: '0' });
 
   useEffect(() => {
     const tab = searchParams.get('tab');
@@ -175,13 +180,72 @@ export default function StudentProfilePage() {
     if (!id) return;
     setDeleting(true);
     try {
-      await apiCall(() => window.api.students.archive(id));
-      success('Student deleted successfully');
+      if (permanentDeleteMode) {
+        await apiCall(() => window.api.students.permanentDelete(id));
+        success('Student and all linked data deleted permanently');
+      } else {
+        await apiCall(() => window.api.students.archive(id));
+        success('Student moved to Recycle Bin');
+      }
       navigate('/students');
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to delete student');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const openFeeEditModal = () => {
+    setFeeEditForm({
+      total: String(((fee?.totalPaise as number) || 0) / 100),
+      discount: String(((fee?.discountPaise as number) || 0) / 100),
+      previousDue: String(((fee?.previousDuePaise as number) || 0) / 100),
+    });
+    setShowFeeEdit(true);
+  };
+
+  const handleSaveFeeEdit = async () => {
+    const targetYearId = (fee?.academicYearId as string) || academicYear?.id || (s.academicYearId as string);
+    if (!id || !targetYearId) {
+      showError('No active academic year found to update fee ledger.');
+      return;
+    }
+    setSavingFeeEdit(true);
+    try {
+      await apiCall(() =>
+        window.api.fees.updateStudentFee(id, targetYearId, {
+          totalPaise: Math.round((Number(feeEditForm.total) || 0) * 100),
+          discountPaise: Math.round((Number(feeEditForm.discount) || 0) * 100),
+          previousDuePaise: Math.round((Number(feeEditForm.previousDue) || 0) * 100),
+        })
+      );
+      success('Student fee ledger updated');
+      setShowFeeEdit(false);
+      loadStudent();
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to update fee ledger');
+    } finally {
+      setSavingFeeEdit(false);
+    }
+  };
+
+  const handleDownloadReportCard = async (examId: string) => {
+    if (!id) return;
+    try {
+      const res = (await apiCall(() => window.api.results.getStudent(id, examId))) as {
+        results: Record<string, unknown>[];
+        summary?: Record<string, unknown>;
+      };
+      await generateReportCardPDF(
+        s,
+        res.results || [],
+        res.summary || {},
+        attendance || {},
+        schoolSettings as Record<string, string>
+      );
+      success('Report card PDF generated');
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to generate report card PDF');
     }
   };
 
@@ -192,10 +256,17 @@ export default function StudentProfilePage() {
   const cls = s.class as { name: string } | undefined;
   const sec = s.section as { name: string } | undefined;
   const fees = (s.studentFees as Record<string, unknown>[]) || [];
-  const fee = fees[0];
+  const fee = fees.find((f) => f.academicYearId === academicYear?.id) || fees[0];
+  const totalPaise = (fee?.totalPaise as number) || 0;
+  const previousDuePaise = (fee?.previousDuePaise as number) || 0;
+  const discountPaise = (fee?.discountPaise as number) || 0;
+  const paidPaise = (fee?.paidPaise as number) || 0;
+  const netPayablePaise = Math.max(0, totalPaise + previousDuePaise - discountPaise);
+  const pendingDuePaise = Math.max(0, netPayablePaise - paidPaise);
   const payments = (s.feePayments as Record<string, unknown>[]) || [];
   const results = (s.results as Record<string, unknown>[]) || [];
   const documents = (s.documents as Record<string, unknown>[]) || [];
+  const activityLogs = (s.activityLogs as Record<string, unknown>[]) || [];
   const studentName = s.name as string;
   const photoUrl = s.photoPath as string | undefined;
 
@@ -280,34 +351,56 @@ export default function StudentProfilePage() {
 
             {activeTab === 'fees' && (
               <div>
-                <div className="flex items-center justify-between mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                   <h4 className="font-semibold text-gray-900 dark:text-white">Fee Status & Receipts</h4>
-                  <Button
-                    size="sm"
-                    onClick={() => navigate(`/payments/new?studentId=${id}`)}
-                    className="flex items-center gap-1.5"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Record Payment
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={openFeeEditModal}
+                      className="flex items-center gap-1.5"
+                    >
+                      <Edit className="w-3.5 h-3.5" /> Adjust Fee / Discount
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => navigate(`/payments/new?studentId=${id}`)}
+                      className="flex items-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Record Payment
+                    </Button>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
                   <div className="card p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-900/40">
-                    <p className="text-xs text-gray-500 font-medium">Total Applicable Fee</p>
-                    <p className="text-xl font-bold text-gray-900 dark:text-white mt-1">
-                      {formatCurrency(fee?.totalPaise as number || 0)}
+                    <p className="text-xs text-gray-500 font-medium">Base Fee</p>
+                    <p className="text-lg font-bold text-gray-900 dark:text-white mt-1">
+                      {formatCurrency(totalPaise)}
+                    </p>
+                  </div>
+                  <div className="card p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-900/40">
+                    <p className="text-xs text-gray-500 font-medium">Previous Due</p>
+                    <p className="text-lg font-bold text-amber-700 dark:text-amber-400 mt-1">
+                      {formatCurrency(previousDuePaise)}
+                    </p>
+                  </div>
+                  <div className="card p-4 bg-purple-50 dark:bg-purple-900/20 border border-purple-100 dark:border-purple-900/40">
+                    <p className="text-xs text-gray-500 font-medium">Discount</p>
+                    <p className="text-lg font-bold text-purple-700 dark:text-purple-400 mt-1">
+                      -{formatCurrency(discountPaise)}
                     </p>
                   </div>
                   <div className="card p-4 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-900/40">
                     <p className="text-xs text-gray-500 font-medium">Total Paid</p>
-                    <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-                      {formatCurrency(fee?.paidPaise as number || 0)}
+                    <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                      {formatCurrency(paidPaise)}
                     </p>
                   </div>
                   <div className="card p-4 bg-orange-50 dark:bg-orange-900/20 border border-orange-100 dark:border-orange-900/40">
-                    <p className="text-xs text-gray-500 font-medium">Remaining Pending Due</p>
-                    <p className="text-xl font-bold text-orange-600 dark:text-orange-400 mt-1">
-                      {formatCurrency(Math.max(0, ((fee?.totalPaise as number) || 0) - ((fee?.paidPaise as number) || 0)))}
+                    <p className="text-xs text-gray-500 font-medium">Pending Due</p>
+                    <p className="text-lg font-bold text-orange-600 dark:text-orange-400 mt-1">
+                      {formatCurrency(pendingDuePaise)}
                     </p>
                   </div>
                 </div>
@@ -316,7 +409,7 @@ export default function StudentProfilePage() {
                   <div
                     className="bg-emerald-500 h-3 rounded-full transition-all duration-500"
                     style={{
-                      width: `${(fee?.totalPaise as number) > 0 ? Math.min(100, (((fee?.paidPaise as number) || 0) / (fee?.totalPaise as number)) * 100) : 0}%`,
+                      width: `${netPayablePaise > 0 ? Math.min(100, (paidPaise / netPayablePaise) * 100) : 0}%`,
                     }}
                   />
                 </div>
@@ -352,6 +445,9 @@ export default function StudentProfilePage() {
                               <span className="font-mono font-bold text-sm text-gray-900 dark:text-white">
                                 {p.receiptNumber as string}
                               </span>
+                              <Badge variant={p.status === 'COMPLETED' ? 'success' : 'danger'}>
+                                {(p.status as string) || 'COMPLETED'}
+                              </Badge>
                               {catName && (
                                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300 font-medium">
                                   {catName}
@@ -396,23 +492,43 @@ export default function StudentProfilePage() {
 
             {activeTab === 'results' && (
               results.length === 0 ? <p className="text-sm text-gray-500">No results recorded</p> : (
-                <table className="w-full text-sm">
-                  <thead><tr className="border-b"><th className="text-left p-2">Exam</th><th className="text-left p-2">Subject</th><th className="text-right p-2">Marks</th><th className="text-right p-2">Grade</th></tr></thead>
-                  <tbody>
-                    {results.map((r, i) => {
-                      const exam = r.exam as { name: string };
-                      const subject = r.subject as { name: string };
-                      return (
-                        <tr key={i} className="border-b border-gray-100 dark:border-gray-800">
-                          <td className="p-2">{exam?.name}</td>
-                          <td className="p-2">{subject?.name}</td>
-                          <td className="p-2 text-right">{r.marksObtained as number}/{r.maxMarks as number}</td>
-                          <td className="p-2 text-right"><Badge variant="info">{r.grade as string}</Badge></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                <div className="space-y-4">
+                  <div className="flex flex-wrap gap-2">
+                    {Array.from(
+                      new Map(
+                        results
+                          .filter((r) => (r.exam as { id?: string })?.id)
+                          .map((r) => [(r.exam as { id: string }).id, r.exam as { id: string; name: string }])
+                      ).values()
+                    ).map((ex) => (
+                      <Button
+                        key={ex.id}
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleDownloadReportCard(ex.id)}
+                      >
+                        <Download className="w-3.5 h-3.5 mr-1" /> Report Card: {ex.name}
+                      </Button>
+                    ))}
+                  </div>
+                  <table className="w-full text-sm">
+                    <thead><tr className="border-b"><th className="text-left p-2">Exam</th><th className="text-left p-2">Subject</th><th className="text-right p-2">Marks</th><th className="text-right p-2">Grade</th></tr></thead>
+                    <tbody>
+                      {results.map((r, i) => {
+                        const exam = r.exam as { name: string };
+                        const subject = r.subject as { name: string };
+                        return (
+                          <tr key={i} className="border-b border-gray-100 dark:border-gray-800">
+                            <td className="p-2">{exam?.name}</td>
+                            <td className="p-2">{subject?.name}</td>
+                            <td className="p-2 text-right">{r.marksObtained as number}/{r.maxMarks as number}</td>
+                            <td className="p-2 text-right"><Badge variant="info">{r.grade as string}</Badge></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )
             )}
 
@@ -466,7 +582,29 @@ export default function StudentProfilePage() {
 
 
             {activeTab === 'activity' && (
-              <p className="text-sm text-gray-500">Recent activity for this student will appear here.</p>
+              activityLogs.length === 0 ? (
+                <p className="text-sm text-gray-500">No activity recorded for this student yet.</p>
+              ) : (
+                <div className="space-y-3">
+                  {activityLogs.map((log, i) => {
+                    const actor = log.user as { fullName?: string; username?: string } | undefined;
+                    return (
+                      <div key={(log.id as string) || i} className="flex items-start justify-between gap-4 p-3 rounded-lg border border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/40 text-sm">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="info">{log.action as string}</Badge>
+                            {actor?.fullName && <span className="text-xs text-gray-500">by {actor.fullName}</span>}
+                          </div>
+                          {Boolean(log.details) && <p className="text-gray-700 dark:text-gray-300 mt-1">{String(log.details)}</p>}
+                        </div>
+                        <span className="text-xs text-gray-400 whitespace-nowrap">
+                          {formatDateTime(log.createdAt as string)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
             )}
           </div>
         </div>
@@ -543,17 +681,73 @@ export default function StudentProfilePage() {
         )}
       </Modal>
 
+      {/* Adjust Student Fee / Discount Modal */}
+      <Modal
+        isOpen={showFeeEdit}
+        onClose={() => setShowFeeEdit(false)}
+        title="Adjust Student Fee & Discount"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <Input
+            label="Total Base Fee (₹)"
+            type="number"
+            min="0"
+            value={feeEditForm.total}
+            onChange={(e) => setFeeEditForm((prev) => ({ ...prev, total: e.target.value }))}
+          />
+          <Input
+            label="Previous Balance / Due (₹)"
+            type="number"
+            min="0"
+            value={feeEditForm.previousDue}
+            onChange={(e) => setFeeEditForm((prev) => ({ ...prev, previousDue: e.target.value }))}
+          />
+          <Input
+            label="Discount / Concession (₹)"
+            type="number"
+            min="0"
+            value={feeEditForm.discount}
+            onChange={(e) => setFeeEditForm((prev) => ({ ...prev, discount: e.target.value }))}
+          />
+          <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
+            <Button variant="secondary" onClick={() => setShowFeeEdit(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleSaveFeeEdit} loading={savingFeeEdit}>
+              Save Fee Ledger
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
       {/* Type-to-confirm delete dialog */}
       <TypeConfirmDialog
         isOpen={showDelete}
         onClose={() => setShowDelete(false)}
         onConfirm={handleDelete}
-        title="Delete Student"
-        message={`This will permanently delete ${studentName}'s complete record — fees, attendance, results, and documents. This action cannot be undone.`}
+        title={permanentDeleteMode ? 'Delete Student & All Data' : 'Move Student to Recycle Bin'}
+        message={
+          permanentDeleteMode
+            ? `This will permanently delete ${studentName}'s complete record — fees, payments, attendance, results, admissions, and documents. This action cannot be undone.`
+            : `This will move ${studentName} to the Recycle Bin so they can be restored later.`
+        }
         requiredText={studentName}
-        confirmText="Delete Student"
+        confirmText={permanentDeleteMode ? 'Delete All Data Permanently' : 'Move to Recycle Bin'}
         loading={deleting}
-      />
+      >
+        <label className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/40 text-xs cursor-pointer">
+          <input
+            type="checkbox"
+            checked={permanentDeleteMode}
+            onChange={(e) => setPermanentDeleteMode(e.target.checked)}
+            className="mt-0.5 rounded border-gray-300 text-red-600 focus:ring-red-500"
+          />
+          <span className="text-red-800 dark:text-red-300">
+            <strong>Permanently delete all linked data</strong> (fees, payments, attendance, results, admissions, documents). Uncheck to move to Recycle Bin instead.
+          </span>
+        </label>
+      </TypeConfirmDialog>
     </div>
   );
 }

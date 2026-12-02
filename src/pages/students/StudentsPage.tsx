@@ -74,6 +74,7 @@ export default function StudentsPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
   const [deleteStudent, setDeleteStudent] = useState<Student | null>(null);
+  const [permanentDeleteMode, setPermanentDeleteMode] = useState(true);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => { loadClasses(); }, []);
@@ -111,8 +112,13 @@ export default function StudentsPage() {
     if (!deleteStudent) return;
     setDeleting(true);
     try {
-      await apiCall(() => window.api.students.archive(deleteStudent.id));
-      success('Student moved to Recycle Bin successfully');
+      if (permanentDeleteMode) {
+        await apiCall(() => window.api.students.permanentDelete(deleteStudent.id));
+        success(`${deleteStudent.name} and all linked records deleted permanently`);
+      } else {
+        await apiCall(() => window.api.students.archive(deleteStudent.id));
+        success('Student moved to Recycle Bin successfully');
+      }
       setDeleteStudent(null);
       loadStudents();
     } catch (err) {
@@ -254,12 +260,28 @@ export default function StudentsPage() {
         isOpen={!!deleteStudent}
         onClose={() => setDeleteStudent(null)}
         onConfirm={handleDelete}
-        title="Move Student to Recycle Bin"
-        message={`This will remove ${deleteStudent?.name} from the active student list and move them to the Recycle Bin. You can restore this student anytime without losing any fee or academic history.`}
+        title={permanentDeleteMode ? 'Delete Student & All Data' : 'Move Student to Recycle Bin'}
+        message={
+          permanentDeleteMode
+            ? `This will permanently delete ${deleteStudent?.name}'s complete record — fees, payments, attendance, results, admissions, and documents. This action cannot be undone.`
+            : `This will remove ${deleteStudent?.name} from the active student list and move them to the Recycle Bin.`
+        }
         requiredText={deleteStudent?.name ?? ''}
-        confirmText="Move to Recycle Bin"
+        confirmText={permanentDeleteMode ? 'Delete All Data Permanently' : 'Move to Recycle Bin'}
         loading={deleting}
-      />
+      >
+        <label className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/40 text-xs cursor-pointer">
+          <input
+            type="checkbox"
+            checked={permanentDeleteMode}
+            onChange={(e) => setPermanentDeleteMode(e.target.checked)}
+            className="mt-0.5 rounded border-gray-300 text-red-600 focus:ring-red-500"
+          />
+          <span className="text-red-800 dark:text-red-300">
+            <strong>Permanently delete all linked data</strong> (fees, payments, attendance, results, admissions, documents). Uncheck to move to Recycle Bin instead.
+          </span>
+        </label>
+      </TypeConfirmDialog>
     </div>
   );
 }

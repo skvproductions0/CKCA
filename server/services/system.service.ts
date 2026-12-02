@@ -1,6 +1,12 @@
 import path from 'path';
 import fs from 'fs';
-import { getDatabasePath, getPrismaClient } from '../database/client';
+import {
+  checkpointDatabaseWal,
+  getDatabasePath,
+  getPrismaClient,
+  replaceDatabaseFromBackup,
+  validateSqliteBackupFile,
+} from '../database/client';
 import { createAuditLog, verifyPassword } from './auth.service';
 
 export interface SystemSettings {
@@ -471,6 +477,7 @@ export async function createCreatorBackup(
   label: string = 'manual',
   creatorUserId?: string
 ): Promise<{ backupPath: string; filename: string; sizeBytes: number; sizeFormatted: string }> {
+  await checkpointDatabaseWal();
   const dbPath = getDatabasePath();
   const backupDir = getBackupsDirectory();
 
@@ -518,26 +525,26 @@ export async function restoreCreatorBackup(
     throw new Error('Invalid Creator password. Authorization rejected.');
   }
 
-  if (!fs.existsSync(backupPath)) {
-    throw new Error(`Backup file does not exist on disk: ${backupPath}`);
-  }
-
-  const dbPath = getDatabasePath();
+  validateSqliteBackupFile(backupPath);
 
   // 1. Create an emergency safety backup snapshot of current state before overwrite
   const safetyBackup = await createCreatorBackup('pre-restore-safety', creatorUserId);
 
-  // 2. Overwrite database with target backup
-  fs.copyFileSync(backupPath, dbPath);
+  // 2. Safely disconnect Prisma, clear WAL sidecars, overwrite DB, and reconnect
+  await replaceDatabaseFromBackup(backupPath);
 
   // 3. Log restore operation
-  await createAuditLog(
-    creatorUserId,
-    'DATABASE_RESTORED',
-    'Database',
-    undefined,
-    `Database restored from "${path.basename(backupPath)}". Emergency safety snapshot saved at "${safetyBackup.filename}".`
-  );
+  try {
+    await createAuditLog(
+      creatorUserId,
+      'DATABASE_RESTORED',
+      'Database',
+      undefined,
+      `Database restored from "${path.basename(backupPath)}". Emergency safety snapshot saved at "${safetyBackup.filename}".`
+    );
+  } catch {
+    // Non-fatal if restored snapshot lacks matching audit schema
+  }
 
   return {
     success: true,

@@ -138,7 +138,32 @@ export async function getAttendanceReport(
 
   switch (type) {
     case 'student': {
-      if (!filters.studentId) throw new Error('Student ID required.');
+      if (!filters.studentId) {
+        const students = await db.student.findMany({
+          where: { status: 'ACTIVE', deletedAt: null, ...schoolFilter },
+          include: { class: true, section: true },
+          orderBy: [{ name: 'asc' }],
+        });
+        return Promise.all(
+          students.map(async (student) => {
+            const where = { studentId: student.id, ...baseFilter };
+            const [total, present, absent, leave] = await Promise.all([
+              db.attendance.count({ where }),
+              db.attendance.count({ where: { ...where, status: 'PRESENT' } }),
+              db.attendance.count({ where: { ...where, status: 'ABSENT' } }),
+              db.attendance.count({ where: { ...where, status: 'LEAVE' } }),
+            ]);
+            return {
+              student,
+              workingDays: total,
+              present,
+              absent,
+              leave,
+              percentage: total > 0 ? Math.round((present / total) * 10000) / 100 : 0,
+            };
+          })
+        );
+      }
       const where = { studentId: filters.studentId, ...baseFilter };
       const [total, present, absent, leave] = await Promise.all([
         db.attendance.count({ where }),
@@ -197,7 +222,7 @@ export async function getAttendanceReport(
     case 'class': {
       if (!filters.sectionId) throw new Error('Section ID required.');
       const students = await db.student.findMany({
-        where: { sectionId: filters.sectionId, status: 'ACTIVE', ...baseFilter },
+        where: { sectionId: filters.sectionId, status: 'ACTIVE', deletedAt: null, ...baseFilter },
       });
       const reports = await Promise.all(
         students.map(async (student) => {
