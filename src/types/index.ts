@@ -441,7 +441,16 @@ declare global {
         restore: (path: string) => Promise<ApiResponse>;
         selectFile: () => Promise<ApiResponse<string | null>>;
         selectLocation: () => Promise<ApiResponse<string | null>>;
-        getStorageInfo: () => Promise<ApiResponse<{ databasePath: string; uploadsPath: string; backupsPath: string }>>;
+        getStorageInfo: () => Promise<ApiResponse<{ databasePath: string; uploadsPath: string; backupsPath: string; localDataPath: string }>>;
+        syncLocalData: () => Promise<ApiResponse<{
+          localDataPath: string;
+          schoolsSynced: number;
+          studentsCount: number;
+          teachersCount: number;
+          classesCount: number;
+          migratedUploadFiles: number;
+          syncedAt: string;
+        }>>;
         openFolder: (folderPath: string) => Promise<ApiResponse<string>>;
       };
       files: {

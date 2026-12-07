@@ -224,6 +224,7 @@ const api = {
     selectFile: () => ipcRenderer.invoke('backup:select'),
     selectLocation: () => ipcRenderer.invoke('backup:selectLocation'),
     getStorageInfo: () => ipcRenderer.invoke('backup:storageInfo'),
+    syncLocalData: () => ipcRenderer.invoke('backup:syncLocalData'),
     openFolder: (folderPath: string) => ipcRenderer.invoke('backup:openFolder', folderPath),
   },
 

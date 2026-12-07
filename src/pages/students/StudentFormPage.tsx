@@ -271,7 +271,7 @@ export default function StudentFormPage() {
     }
 
     try {
-      const savedPath = await saveLocalUploadFile(file, 'photos');
+      const savedPath = await saveLocalUploadFile(file, 'students/photos');
       setForm((prev) => ({ ...prev, photoPath: savedPath }));
       success('Photo updated & saved locally');
     } catch {
@@ -315,7 +315,7 @@ export default function StudentFormPage() {
       : ALL_DOC_TYPES.find((d) => d.value === docType)?.label || docType;
 
     try {
-      const savedPath = await saveLocalUploadFile(file, 'documents');
+      const savedPath = await saveLocalUploadFile(file, 'students/documents');
       setDocuments((prev) => {
         // For OTHER type allow multiple, for others replace same type
         const filtered = isOther ? prev : prev.filter((d) => d.type !== docType);

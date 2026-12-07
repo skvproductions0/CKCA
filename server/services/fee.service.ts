@@ -9,6 +9,7 @@ import {
 } from '../utils/helpers';
 import { startOfDay, endOfDay, startOfMonth, endOfMonth, startOfYear, endOfYear } from 'date-fns';
 import { assertSessionWritable } from './session.service';
+import { scheduleLocalDataSync } from './localDataSync.service';
 
 export async function getFeeCategories(schoolId?: string) {
   const db = getPrismaClient();
@@ -152,6 +153,7 @@ export async function createFeeStructure(
 
   await syncClassFeeStructureToStudents(structure.id, structure.classId, structure.academicYearId, totalPaise, schoolId);
   await createAuditLog(userId, 'FEE_STRUCTURE_CREATED', 'FeeStructure', structure.id, data.name, schoolId);
+  scheduleLocalDataSync();
   return structure;
 }
 
@@ -191,6 +193,7 @@ export async function updateFeeStructure(
 
   await syncClassFeeStructureToStudents(structure.id, structure.classId, structure.academicYearId, totalPaise, schoolId);
   await createAuditLog(userId, 'FEE_STRUCTURE_UPDATED', 'FeeStructure', structure.id, data.name, schoolId);
+  scheduleLocalDataSync();
   return structure;
 }
 
@@ -206,6 +209,7 @@ export async function deleteFeeStructure(id: string, userId: string, schoolId?: 
     data: { isActive: false },
   });
   await createAuditLog(userId, 'FEE_STRUCTURE_DELETED', 'FeeStructure', id, existing.name, schoolId);
+  scheduleLocalDataSync();
   return true;
 }
 
@@ -261,6 +265,7 @@ export async function updateStudentFee(
     `Updated fee ledger for ${student.name}: Total ₹${updated.totalPaise / 100}, Discount ₹${updated.discountPaise / 100}, Prev Due ₹${updated.previousDuePaise / 100}`,
     targetSchoolId
   );
+  scheduleLocalDataSync();
   return updated;
 }
 
@@ -420,6 +425,7 @@ export async function recordPayment(
       schoolId
     );
 
+    scheduleLocalDataSync();
     return payment;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -512,6 +518,7 @@ export async function cancelPayment(paymentId: string, userId: string, schoolId?
     `Cancelled payment ${payment.receiptNumber}`,
     schoolId
   );
+  scheduleLocalDataSync();
   return payment;
 }
 

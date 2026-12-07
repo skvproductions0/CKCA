@@ -2,6 +2,7 @@ import { app, BrowserWindow, shell, protocol, net } from 'electron';
 import path from 'path';
 import { registerIpcHandlers, cleanupSession } from './ipc';
 import { initializeDatabase, disconnectDatabase } from '../../server/database/client';
+import { scheduleLocalDataSync } from '../../server/services/localDataSync.service';
 import { autoBackupIfEnabled } from '../../server/services/file.service';
 
 let mainWindow: BrowserWindow | null = null;
@@ -76,6 +77,7 @@ app.whenReady().then(async () => {
   });
 
   await initializeDatabase();
+  scheduleLocalDataSync();
   registerIpcHandlers();
   await createWindow();
 

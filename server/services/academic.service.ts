@@ -3,6 +3,7 @@ import { createAuditLog } from './auth.service';
 import { calculateGrade, calculatePercentage, getErrorMessage } from '../utils/helpers';
 import { assertSessionWritable } from './session.service';
 import { deleteManagedUploadFile } from './file.service';
+import { scheduleLocalDataSync } from './localDataSync.service';
 
 export async function getClasses(schoolId?: string) {
   const db = getPrismaClient();
@@ -37,6 +38,7 @@ export async function createClass(name: string, numericOrder: number, userId: st
       },
     });
     await createAuditLog(userId, 'CLASS_CREATED', 'Class', cls.id, name, schoolId);
+    scheduleLocalDataSync();
     return cls;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -58,6 +60,7 @@ export async function updateClass(
   }
   const cls = await db.class.update({ where: { id }, data });
   await createAuditLog(userId, 'CLASS_UPDATED', 'Class', id, cls.name, schoolId);
+  scheduleLocalDataSync();
   return cls;
 }
 
@@ -78,6 +81,7 @@ export async function deleteClass(id: string, userId: string, schoolId?: string)
     return tx.class.update({ where: { id }, data: { deletedAt: now, isActive: false } });
   });
   await createAuditLog(userId, 'CLASS_DELETED', 'Class', id, cls.name, schoolId);
+  scheduleLocalDataSync();
   return cls;
 }
 
@@ -106,6 +110,7 @@ export async function createSection(
       include: { classTeacher: true },
     });
     if (userId) await createAuditLog(userId, 'SECTION_CREATED', 'Section', section.id, name, schoolId);
+    scheduleLocalDataSync();
     return section;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -127,6 +132,7 @@ export async function updateSection(
   }
   const section = await db.section.update({ where: { id }, data, include: { classTeacher: true } });
   await createAuditLog(userId, 'SECTION_UPDATED', 'Section', id, section.name, schoolId);
+  scheduleLocalDataSync();
   return section;
 }
 
@@ -143,6 +149,7 @@ export async function deleteSection(id: string, userId: string, schoolId?: strin
     return tx.section.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
   });
   await createAuditLog(userId, 'SECTION_DELETED', 'Section', id, section.name, schoolId);
+  scheduleLocalDataSync();
   return section;
 }
 
@@ -312,6 +319,7 @@ export async function createTeacher(data: Record<string, unknown>, userId: strin
     }
 
     await createAuditLog(userId, 'TEACHER_CREATED', 'Teacher', teacher.id, teacher.name, schoolId);
+    scheduleLocalDataSync();
     return teacher;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -382,6 +390,7 @@ export async function updateTeacher(id: string, data: Record<string, unknown>, u
     }
 
     await createAuditLog(userId, 'TEACHER_UPDATED', 'Teacher', id, teacher.name, schoolId);
+    scheduleLocalDataSync();
     return teacher;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -410,6 +419,7 @@ export async function archiveTeacher(id: string, userId: string, schoolId?: stri
       });
     });
     await createAuditLog(userId, 'TEACHER_ARCHIVED', 'Teacher', id, teacher.name, schoolId);
+    scheduleLocalDataSync();
     return teacher;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -464,6 +474,7 @@ export async function restoreTeacher(id: string, userId: string, schoolId?: stri
       data: { deletedAt: null, status: 'ACTIVE' },
     });
     await createAuditLog(userId, 'TEACHER_RESTORED', 'Teacher', id, teacher.name, schoolId);
+    scheduleLocalDataSync();
     return teacher;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -499,6 +510,7 @@ export async function permanentDeleteTeacher(id: string, userId: string, schoolI
 
     filesToDelete.forEach(deleteManagedUploadFile);
     await createAuditLog(userId, 'TEACHER_PERMANENTLY_DELETED', 'Teacher', id, teacher.name, schoolId);
+    scheduleLocalDataSync();
     return true;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -536,6 +548,7 @@ export async function emptyTeacherRecycleBin(userId: string, schoolId?: string) 
     }
 
     await createAuditLog(userId, 'TEACHER_RECYCLE_BIN_EMPTIED', 'Teacher', 'all', `${teacherIds.length} teachers permanently deleted`, schoolId);
+    scheduleLocalDataSync();
     return { count: teacherIds.length };
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -572,6 +585,7 @@ export async function createSubject(data: Record<string, unknown>, userId: strin
       include: { class: true, teacher: true },
     });
     await createAuditLog(userId, 'SUBJECT_CREATED', 'Subject', subject.id, subject.name, schoolId);
+    scheduleLocalDataSync();
     return subject;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -591,6 +605,7 @@ export async function updateSubject(id: string, data: Record<string, unknown>, u
     include: { class: true, teacher: true },
   });
   await createAuditLog(userId, 'SUBJECT_UPDATED', 'Subject', id, subject.name, schoolId);
+  scheduleLocalDataSync();
   return subject;
 }
 
@@ -607,6 +622,7 @@ export async function deleteSubject(id: string, userId: string, schoolId?: strin
     data: { deletedAt: new Date() },
   });
   await createAuditLog(userId, 'SUBJECT_DELETED', 'Subject', id, subject.name, schoolId);
+  scheduleLocalDataSync();
   return subject;
 }
 

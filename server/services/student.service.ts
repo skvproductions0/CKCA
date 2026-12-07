@@ -2,6 +2,7 @@ import { getPrismaClient } from '../database/client';
 import { createAuditLog } from './auth.service';
 import { checkSchoolLimits } from './feature.service';
 import { deleteManagedUploadFile } from './file.service';
+import { scheduleLocalDataSync } from './localDataSync.service';
 import {
   generateAdmissionNumber,
   generateStudentId,
@@ -325,6 +326,7 @@ export async function createStudent(data: Record<string, unknown>, userId: strin
     }
 
     await createAuditLog(userId, 'STUDENT_CREATED', 'Student', student.id, `Created student: ${student.name}`, targetSchoolId);
+    scheduleLocalDataSync();
     return student;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -483,6 +485,7 @@ export async function updateStudent(id: string, data: Record<string, unknown>, u
     }
 
     await createAuditLog(userId, 'STUDENT_UPDATED', 'Student', id, `Updated student: ${student.name}`, schoolId || existing.schoolId);
+    scheduleLocalDataSync();
     return student;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -501,6 +504,7 @@ export async function archiveStudent(id: string, userId: string, schoolId?: stri
     data: { status: 'ARCHIVED', deletedAt: new Date() },
   });
   await createAuditLog(userId, 'STUDENT_ARCHIVED', 'Student', id, `Archived student: ${student.name}`, schoolId);
+  scheduleLocalDataSync();
   return student;
 }
 
@@ -581,6 +585,7 @@ export async function restoreStudent(id: string, userId: string, schoolId?: stri
     include: { class: true, section: true },
   });
   await createAuditLog(userId, 'STUDENT_RESTORED', 'Student', id, `Restored student: ${student.name} from Recycle Bin`, schoolId);
+  scheduleLocalDataSync();
   return student;
 }
 
@@ -612,6 +617,7 @@ export async function permanentDeleteStudent(id: string, userId: string, schoolI
 
   filesToDelete.forEach(deleteManagedUploadFile);
   await createAuditLog(userId, 'STUDENT_DELETED_PERMANENTLY', 'Student', id, `Permanently deleted student: ${student.name}`, schoolId);
+  scheduleLocalDataSync();
   return { success: true, id };
 }
 
@@ -656,6 +662,7 @@ export async function emptyRecycleBin(userId: string, schoolId?: string) {
   filesToDelete.forEach(deleteManagedUploadFile);
 
   await createAuditLog(userId, 'RECYCLE_BIN_EMPTIED', 'Student', 'ALL', `Emptied Recycle Bin (${deletedStudents.length} students permanently deleted)`, schoolId);
+  scheduleLocalDataSync();
   return { count: deletedStudents.length };
 }
 
