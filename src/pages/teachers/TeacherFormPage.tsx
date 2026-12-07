@@ -189,7 +189,7 @@ export default function TeacherFormPage() {
       return;
     }
     try {
-      const savedPath = await saveLocalUploadFile(file, 'photos');
+      const savedPath = await saveLocalUploadFile(file, 'teachers/photos');
       setForm((prev) => ({ ...prev, photoPath: savedPath }));
       success('Photo attached');
     } catch {
@@ -234,7 +234,7 @@ export default function TeacherFormPage() {
         : docTypeInfo?.label || activeDocType;
 
     try {
-      const savedPath = await saveLocalUploadFile(file, 'documents');
+      const savedPath = await saveLocalUploadFile(file, 'teachers/documents');
       const newDoc: DocItem = {
         id: `${Date.now()}-${Math.random()}`,
         name: file.name,

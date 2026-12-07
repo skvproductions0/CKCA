@@ -282,6 +282,7 @@ export const CHANNEL_FEATURE_MAP: Record<string, string> = {
   'backup:select': 'backup',
   'backup:selectLocation': 'backup',
   'backup:storageInfo': 'backup',
+  'backup:syncLocalData': 'backup',
   'backup:openFolder': 'backup',
 };
 
@@ -412,6 +413,22 @@ export async function assertFeatureEnabled(schoolId: string, featureId: string):
     const name = def ? def.name : featureId;
     throw new Error(`403: Feature "${name}" is not enabled for this school.`);
   }
+}
+
+export async function assertAnyFeatureEnabled(
+  schoolId: string,
+  featureIds: string[],
+  fallbackFeatureId?: string
+): Promise<void> {
+  for (const featureId of featureIds) {
+    if (await isFeatureEnabled(schoolId, featureId)) {
+      return;
+    }
+  }
+  const targetId = fallbackFeatureId || featureIds[0];
+  const def = FEATURE_REGISTRY.find((f) => f.id === targetId);
+  const name = def ? def.name : targetId;
+  throw new Error(`403: Feature "${name}" is not enabled for this school.`);
 }
 
 export async function updateSchoolFeature(

@@ -13,5 +13,6 @@ scratch/
 .env
 uploads/
 backups/
+local-data/
 .DS_Store
 Thumbs.db

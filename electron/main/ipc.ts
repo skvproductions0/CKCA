@@ -7,6 +7,7 @@ import * as attendanceService from '../../server/services/attendance.service';
 import * as academicService from '../../server/services/academic.service';
 import * as settingsService from '../../server/services/settings.service';
 import * as fileService from '../../server/services/file.service';
+import * as localDataSyncService from '../../server/services/localDataSync.service';
 import * as creatorService from '../../server/services/creator.service';
 import * as featureService from '../../server/services/feature.service';
 import * as sessionService from '../../server/services/session.service';
@@ -63,7 +64,11 @@ function handle(channel: string, handler: IpcHandler, permission?: string) {
         if (mappedFeature && session.role !== 'CREATOR') {
           const effectiveSchoolId = getEffectiveSchoolId(event);
           if (effectiveSchoolId) {
-            await featureService.assertFeatureEnabled(effectiveSchoolId, mappedFeature);
+            if (channel === 'fees:reports' && args[0] === 'pending') {
+              await featureService.assertAnyFeatureEnabled(effectiveSchoolId, ['fees', 'reports'], 'reports');
+            } else {
+              await featureService.assertFeatureEnabled(effectiveSchoolId, mappedFeature);
+            }
           }
         }
       }
@@ -665,6 +670,10 @@ export function registerIpcHandlers(): void {
   handle('backup:storageInfo', async (event) => {
     requireAuth(event);
     return fileService.getStorageInfo();
+  });
+  handle('backup:syncLocalData', async (event) => {
+    requireAuth(event, '*');
+    return localDataSyncService.syncLocalDataFoldersNow();
   });
   handle('backup:openFolder', async (event, folderPath: unknown) => {
     requireAuth(event, '*');

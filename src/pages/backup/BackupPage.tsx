@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Database, Download, Upload, AlertTriangle, FolderOpen, HardDrive } from 'lucide-react';
+import { Database, Download, Upload, AlertTriangle, FolderOpen, HardDrive, RefreshCw } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { useApp } from '../../context/AppContext';
 import { PageHeader, LoadingSpinner } from '../../components/ui/Common';
@@ -11,6 +11,7 @@ interface StorageInfo {
   databasePath: string;
   uploadsPath: string;
   backupsPath: string;
+  localDataPath: string;
 }
 
 export default function BackupPage() {
@@ -18,6 +19,7 @@ export default function BackupPage() {
   const { refreshSettings } = useApp();
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [syncingFolders, setSyncingFolders] = useState(false);
   const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
   const [restorePath, setRestorePath] = useState('');
   const [auditLogs, setAuditLogs] = useState<Record<string, unknown>[]>([]);
@@ -41,6 +43,21 @@ export default function BackupPage() {
       await apiCall(() => window.api.backup.openFolder(folderPath));
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to open folder');
+    }
+  };
+
+  const handleSyncLocalData = async () => {
+    setSyncingFolders(true);
+    try {
+      const result = await apiCall(() => window.api.backup.syncLocalData());
+      await loadStorageInfo();
+      success(
+        `Synced local folders: ${result.studentsCount} students, ${result.teachersCount} teachers, ${result.classesCount} classes`
+      );
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to sync local folders');
+    } finally {
+      setSyncingFolders(false);
     }
   };
 
@@ -129,15 +146,27 @@ export default function BackupPage() {
 
       {storageInfo && (
         <div className="card p-5 mb-6">
-          <div className="flex items-center gap-2.5 mb-3">
-            <HardDrive className="w-5 h-5 text-primary-600" />
-            <div>
-              <h3 className="font-semibold">Local Device Storage Locations</h3>
-              <p className="text-xs text-gray-500">All admissions, student data, photos, documents, and backups are saved locally on this device.</p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+            <div className="flex items-center gap-2.5">
+              <HardDrive className="w-5 h-5 text-primary-600" />
+              <div>
+                <h3 className="font-semibold">Local Device Storage Locations</h3>
+                <p className="text-xs text-gray-500">All admissions, student data, photos, documents, structured folders, and backups are saved locally on this device.</p>
+              </div>
             </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleSyncLocalData}
+              loading={syncingFolders}
+              className="flex-shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Sync Local Folders
+            </Button>
           </div>
           <div className="space-y-2.5">
             {[
+              { label: 'Structured Data Folder (students / teachers / classes)', path: storageInfo.localDataPath },
               { label: 'Database File (SQLite)', path: storageInfo.databasePath },
               { label: 'Photos & Documents Folder', path: storageInfo.uploadsPath },
               { label: 'Backups Folder (auto-backup & manual)', path: storageInfo.backupsPath },

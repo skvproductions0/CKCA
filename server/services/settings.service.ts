@@ -2,6 +2,7 @@ import { getPrismaClient } from '../database/client';
 import { createAuditLog, hashPassword } from './auth.service';
 import { getErrorMessage } from '../utils/helpers';
 import { checkSchoolLimits, getEffectiveSchoolFeatures } from './feature.service';
+import { scheduleLocalDataSync } from './localDataSync.service';
 
 export async function getSchoolSettings(schoolId?: string) {
   const db = getPrismaClient();
@@ -610,6 +611,7 @@ export async function createAdmissionWizard(data: Record<string, unknown>, userI
   });
 
   await createAuditLog(userId, draft ? 'ADMISSION_DRAFT_CREATED' : 'ADMISSION_CREATED', 'Admission', result.id, result.name, targetSchoolId);
+  if (!draft) scheduleLocalDataSync();
   return result;
 }
 
@@ -852,6 +854,7 @@ export async function approveAdmission(id: string, userId: string, schoolId?: st
   });
 
   await createAuditLog(userId, 'ADMISSION_APPROVED', 'Admission', id, `Enrolled: ${student.name}`, targetSchoolId);
+  scheduleLocalDataSync();
   return student;
 }
 
@@ -864,5 +867,6 @@ export async function deleteAdmission(id: string, userId: string, schoolId?: str
   }
   await db.admission.delete({ where: { id } });
   await createAuditLog(userId, 'ADMISSION_DELETED', 'Admission', id, `Deleted admission: ${admission.name}`, schoolId || admission.schoolId);
+  scheduleLocalDataSync();
   return true;
 }

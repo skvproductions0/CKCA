@@ -5,10 +5,24 @@ import {
   checkpointDatabaseWal,
   getDatabasePath,
   getPrismaClient,
+  isDevelopment,
   replaceDatabaseFromBackup,
   validateSqliteBackupFile,
 } from '../database/client';
 import { createAuditLog } from './auth.service';
+
+export function getLocalDataPath(): string {
+  let base: string;
+  try {
+    base = isDevelopment() || !app || !app.getPath
+      ? path.join(process.cwd(), 'local-data')
+      : path.join(app.getPath('userData'), 'local-data');
+  } catch {
+    base = path.join(process.cwd(), 'local-data');
+  }
+  if (!fs.existsSync(base)) fs.mkdirSync(base, { recursive: true });
+  return base;
+}
 
 export function getUploadsPath(): string {
   const isDev = process.env.NODE_ENV === 'development';
@@ -49,7 +63,7 @@ function getSanitizedUploadDir(subfolder: string): string {
   const uploadsPath = path.resolve(getUploadsPath());
   const sanitized = (subfolder || 'misc').replace(/\0/g, '').replace(/^[\\/]+/, '');
   const targetDir = path.resolve(uploadsPath, sanitized);
-  if (!targetDir.startsWith(uploadsPath)) {
+  if (targetDir !== uploadsPath && !targetDir.startsWith(uploadsPath + path.sep)) {
     throw new Error('Invalid subfolder path traversal detected.');
   }
   return targetDir;
@@ -98,11 +112,13 @@ export async function getStorageInfo(): Promise<{
   databasePath: string;
   uploadsPath: string;
   backupsPath: string;
+  localDataPath: string;
 }> {
   return {
     databasePath: path.resolve(getDatabasePath()),
     uploadsPath: path.resolve(getUploadsPath()),
     backupsPath: path.resolve(await getBackupsPath()),
+    localDataPath: path.resolve(getLocalDataPath()),
   };
 }
 
@@ -187,6 +203,13 @@ export async function restoreBackup(backupPath: string): Promise<void> {
   console.log('Safety backup created:', safetyBackup);
 
   await replaceDatabaseFromBackup(backupPath);
+
+  try {
+    const { syncLocalDataFoldersNow } = await import('./localDataSync.service');
+    await syncLocalDataFoldersNow();
+  } catch {
+    // Non-fatal if local folder sync fails post-restore
+  }
 
   try {
     await createAuditLog(
