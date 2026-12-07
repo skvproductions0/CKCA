@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   User,
@@ -87,6 +87,7 @@ interface DocItem {
 
 export default function StudentFormPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const isEdit = !!id;
   const { academicYear, academicYears } = useApp();
   const { success, error: showError } = useToast();
@@ -165,8 +166,15 @@ export default function StudentFormPage() {
     }
     if (isEdit && id) {
       loadStudent();
-    } else if (academicYear?.id) {
-      setForm((prev) => ({ ...prev, academicYearId: academicYear.id }));
+    } else {
+      const preClassId = searchParams.get('classId') || '';
+      const preSectionId = searchParams.get('sectionId') || '';
+      setForm((prev) => ({
+        ...prev,
+        ...(academicYear?.id ? { academicYearId: academicYear.id } : {}),
+        ...(preClassId ? { classId: prev.classId || preClassId } : {}),
+        ...(preSectionId ? { sectionId: prev.sectionId || preSectionId } : {}),
+      }));
     }
   }, [id, academicYear]);
 

@@ -6,6 +6,7 @@ import { deleteManagedUploadFile } from './file.service';
 
 export async function getClasses(schoolId?: string) {
   const db = getPrismaClient();
+  const activeStudentCountWhere = { deletedAt: null, status: { not: 'ARCHIVED' } };
   return db.class.findMany({
     where: {
       deletedAt: null,
@@ -14,9 +15,12 @@ export async function getClasses(schoolId?: string) {
     include: {
       sections: {
         where: { deletedAt: null },
-        include: { classTeacher: true, _count: { select: { students: true } } },
+        include: {
+          classTeacher: true,
+          _count: { select: { students: { where: activeStudentCountWhere } } },
+        },
       },
-      _count: { select: { students: true } },
+      _count: { select: { students: { where: activeStudentCountWhere } } },
     },
     orderBy: { numericOrder: 'asc' },
   });
