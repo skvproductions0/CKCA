@@ -655,6 +655,7 @@ export async function createExam(data: Record<string, unknown>, userId: string, 
     include: { class: true, academicYear: true },
   });
   await createAuditLog(userId, 'EXAM_CREATED', 'Exam', exam.id, exam.name, schoolId);
+  scheduleLocalDataSync();
   return exam;
 }
 
@@ -682,6 +683,7 @@ export async function updateExam(
     include: { class: true, academicYear: true },
   });
   await createAuditLog(userId, 'EXAM_UPDATED', 'Exam', id, exam.name, schoolId);
+  scheduleLocalDataSync();
   return exam;
 }
 
@@ -697,6 +699,7 @@ export async function deleteExam(id: string, userId: string, schoolId?: string) 
     await tx.exam.delete({ where: { id } });
   });
   await createAuditLog(userId, 'EXAM_DELETED', 'Exam', id, existing.name, schoolId);
+  scheduleLocalDataSync();
   return true;
 }
 
@@ -809,6 +812,7 @@ export async function saveResults(
     );
 
     await createAuditLog(userId, 'RESULTS_SAVED', 'Result', data.examId, `Saved ${results.length} results`, schoolId);
+    scheduleLocalDataSync();
     return results;
   } catch (error) {
     throw new Error(getErrorMessage(error));
@@ -905,5 +909,6 @@ export async function updateGradingRules(
     data: rules.map((r) => ({ ...r, ...(schoolId ? { schoolId } : {}) })),
   });
   await createAuditLog(userId, 'GRADING_UPDATED', 'GradingRule', undefined, 'Grading rules updated', schoolId);
+  scheduleLocalDataSync();
   return created;
 }

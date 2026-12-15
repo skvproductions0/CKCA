@@ -164,9 +164,22 @@ export async function initializeDatabase(): Promise<void> {
     });
   }
 
+  // Backfill legacy unassigned non-Creator users to the default school so login works cleanly
+  await db.user.updateMany({
+    where: { schoolId: null, role: { not: "CREATOR" }, deletedAt: null },
+    data: { schoolId: defaultSchool.id },
+  });
+
   // Ensure default Admin account exists on fresh DB
   const adminExists = await db.user.findFirst({
-    where: { schoolId: defaultSchool.id, deletedAt: null },
+    where: {
+      OR: [
+        { schoolId: defaultSchool.id },
+        { username: "admin" },
+        { email: "admin@school.edu" },
+      ],
+      deletedAt: null,
+    },
   });
   if (!adminExists) {
     const adminPasswordHash = await bcrypt.hash("admin123", 12);
@@ -185,7 +198,14 @@ export async function initializeDatabase(): Promise<void> {
 
   // Ensure default Creator account exists
   const creatorExists = await db.user.findFirst({
-    where: { role: "CREATOR", deletedAt: null },
+    where: {
+      OR: [
+        { role: "CREATOR" },
+        { username: "creator" },
+        { email: "creator@ckcareeracademy.com" },
+      ],
+      deletedAt: null,
+    },
   });
   if (!creatorExists) {
     const creatorPasswordHash = await bcrypt.hash("Creator@2026!", 12);

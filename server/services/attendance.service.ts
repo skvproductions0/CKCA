@@ -3,6 +3,7 @@ import { createAuditLog } from './auth.service';
 import { getErrorMessage } from '../utils/helpers';
 import { startOfDay, endOfDay, startOfMonth, endOfMonth } from 'date-fns';
 import { assertSessionWritable } from './session.service';
+import { scheduleLocalDataSync } from './localDataSync.service';
 
 export async function getAttendanceForClass(
   sectionId: string,
@@ -110,6 +111,7 @@ export async function saveAttendance(
       schoolId
     );
 
+    scheduleLocalDataSync();
     return results;
   } catch (error) {
     throw new Error(getErrorMessage(error));

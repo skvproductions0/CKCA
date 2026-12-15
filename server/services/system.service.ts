@@ -74,6 +74,9 @@ export async function setSystemConfig(key: string, value: string): Promise<void>
     update: { value, updatedAt: new Date() },
     create: { key, value },
   });
+  import('./localDataSync.service')
+    .then((m) => m.scheduleLocalDataSync())
+    .catch(() => {});
 }
 
 export async function isMaintenanceModeActive(): Promise<boolean> {
@@ -532,6 +535,13 @@ export async function restoreCreatorBackup(
 
   // 2. Safely disconnect Prisma, clear WAL sidecars, overwrite DB, and reconnect
   await replaceDatabaseFromBackup(backupPath);
+
+  try {
+    const { syncLocalDataFoldersNow } = await import('./localDataSync.service');
+    await syncLocalDataFoldersNow();
+  } catch {
+    // Non-fatal if local folder sync fails post-restore
+  }
 
   // 3. Log restore operation
   try {

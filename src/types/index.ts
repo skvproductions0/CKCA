@@ -438,16 +438,36 @@ declare global {
       };
       backup: {
         create: (customPath?: string) => Promise<ApiResponse<string>>;
+        createJson: (customPath?: string) => Promise<ApiResponse<string>>;
         restore: (path: string) => Promise<ApiResponse>;
         selectFile: () => Promise<ApiResponse<string | null>>;
         selectLocation: () => Promise<ApiResponse<string | null>>;
-        getStorageInfo: () => Promise<ApiResponse<{ databasePath: string; uploadsPath: string; backupsPath: string; localDataPath: string }>>;
+        selectLocalDataLocation: () => Promise<ApiResponse<string | null>>;
+        setLocalDataLocation: (folderPath: string | null) => Promise<ApiResponse<{
+          localDataPath: string;
+          defaultLocalDataPath: string;
+          isCustom: boolean;
+        }>>;
+        getStorageInfo: () => Promise<ApiResponse<{
+          databasePath: string;
+          uploadsPath: string;
+          backupsPath: string;
+          localDataPath: string;
+          defaultLocalDataPath: string;
+          isCustomLocalDataPath: boolean;
+        }>>;
         syncLocalData: () => Promise<ApiResponse<{
           localDataPath: string;
+          isCustomPath: boolean;
           schoolsSynced: number;
           studentsCount: number;
           teachersCount: number;
           classesCount: number;
+          admissionsCount: number;
+          paymentsCount: number;
+          attendanceCount: number;
+          examsCount: number;
+          resultsCount: number;
           migratedUploadFiles: number;
           syncedAt: string;
         }>>;

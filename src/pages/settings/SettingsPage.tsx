@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, CheckCircle2, TrendingUp, Sparkles, ArrowRight, Edit, Save, Trash2 } from 'lucide-react';
+import { Plus, CheckCircle2, TrendingUp, Sparkles, ArrowRight, Edit, Save, Trash2, FolderOpen, RefreshCw, RotateCcw, HardDrive } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, Badge } from '../../components/ui/Common';
@@ -80,6 +80,18 @@ export default function SettingsPage() {
   const [savingGrading, setSavingGrading] = useState(false);
   const [gradingDraft, setGradingDraft] = useState<{ grade: string; minPercent: string; maxPercent: string; sortOrder: number }[]>([]);
 
+  // Local JSON Storage state
+  const [storageInfo, setStorageInfo] = useState<{
+    databasePath: string;
+    uploadsPath: string;
+    backupsPath: string;
+    localDataPath: string;
+    defaultLocalDataPath: string;
+    isCustomLocalDataPath: boolean;
+  } | null>(null);
+  const [updatingJsonFolder, setUpdatingJsonFolder] = useState(false);
+  const [syncingJsonNow, setSyncingJsonNow] = useState(false);
+
   useEffect(() => {
     if (schoolSettings) {
       setForm({
@@ -100,7 +112,58 @@ export default function SettingsPage() {
     if (activeTab === 'users') loadUsers();
     if (activeTab === 'grading') loadGrading();
     if (activeTab === 'academicYears') refreshSettings();
+    if (activeTab === 'localStorage') loadStorageInfo();
   }, [activeTab]);
+
+  const loadStorageInfo = async () => {
+    try {
+      const info = await apiCall(() => window.api.backup.getStorageInfo());
+      setStorageInfo(info);
+    } catch { /* ignore */ }
+  };
+
+  const handleChooseJsonFolder = async () => {
+    setUpdatingJsonFolder(true);
+    try {
+      const selected = await apiCall(() => window.api.backup.selectLocalDataLocation());
+      if (!selected) return;
+      const updated = await apiCall(() => window.api.backup.setLocalDataLocation(selected));
+      await loadStorageInfo();
+      success(`Local JSON folder updated to: ${updated.localDataPath}`);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to update local JSON folder');
+    } finally {
+      setUpdatingJsonFolder(false);
+    }
+  };
+
+  const handleResetJsonFolder = async () => {
+    setUpdatingJsonFolder(true);
+    try {
+      const updated = await apiCall(() => window.api.backup.setLocalDataLocation(null));
+      await loadStorageInfo();
+      success(`Local JSON folder reset to default: ${updated.localDataPath}`);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to reset local JSON folder');
+    } finally {
+      setUpdatingJsonFolder(false);
+    }
+  };
+
+  const handleSyncJsonNow = async () => {
+    setSyncingJsonNow(true);
+    try {
+      const result = await apiCall(() => window.api.backup.syncLocalData());
+      await loadStorageInfo();
+      success(
+        `Synced all data to JSON: ${result.studentsCount} students, ${result.teachersCount} teachers, ${result.classesCount} classes, ${result.admissionsCount} admissions, ${result.paymentsCount} payments, ${result.attendanceCount} attendance, ${result.examsCount} exams`
+      );
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to sync JSON files');
+    } finally {
+      setSyncingJsonNow(false);
+    }
+  };
 
   const loadUsers = async () => {
     setLoading(true);
@@ -332,6 +395,7 @@ export default function SettingsPage() {
     { id: 'grading', label: 'Grading System' },
     { id: 'users', label: 'User Management' },
     { id: 'permissions', label: 'Roles & Permissions' },
+    { id: 'localStorage', label: 'Local JSON Storage' },
   ];
 
   return (
@@ -644,6 +708,67 @@ export default function SettingsPage() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'localStorage' && (
+        <div className="card p-6 max-w-3xl space-y-5">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-primary-100 text-primary-600 dark:bg-primary-950/60 dark:text-primary-300">
+              <HardDrive className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-semibold text-gray-900 dark:text-gray-100">Local JSON Data Storage</h3>
+              <p className="text-sm text-gray-500 mt-0.5">
+                All application records (students, teachers, classes, subjects, admissions, fees &amp; payments, attendance, exams, results, settings, users, notifications, and audit logs) are automatically saved locally in structured JSON files on your computer.
+              </p>
+            </div>
+          </div>
+
+          {storageInfo ? (
+            <div className="space-y-4">
+              <div className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Active JSON Storage Folder
+                  </span>
+                  <Badge variant={storageInfo.isCustomLocalDataPath ? 'info' : 'success'}>
+                    {storageInfo.isCustomLocalDataPath ? 'Custom Location' : 'Default Location'}
+                  </Badge>
+                </div>
+                <p className="text-xs font-mono text-gray-800 dark:text-gray-200 break-all">
+                  {storageInfo.localDataPath}
+                </p>
+                {storageInfo.isCustomLocalDataPath && (
+                  <p className="text-[11px] text-gray-500 break-all">
+                    Default: {storageInfo.defaultLocalDataPath}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2.5">
+                <Button onClick={handleChooseJsonFolder} loading={updatingJsonFolder}>
+                  <FolderOpen className="w-4 h-4" /> Choose Folder on Computer
+                </Button>
+                {storageInfo.isCustomLocalDataPath && (
+                  <Button variant="secondary" onClick={handleResetJsonFolder} loading={updatingJsonFolder}>
+                    <RotateCcw className="w-4 h-4" /> Reset to Default
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  onClick={() => apiCall(() => window.api.backup.openFolder(storageInfo.localDataPath)).catch((e) => showError(e.message))}
+                >
+                  <FolderOpen className="w-4 h-4" /> Open Folder
+                </Button>
+                <Button variant="secondary" onClick={handleSyncJsonNow} loading={syncingJsonNow}>
+                  <RefreshCw className="w-4 h-4" /> Sync All JSON Now
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <LoadingSpinner />
+          )}
         </div>
       )}
 

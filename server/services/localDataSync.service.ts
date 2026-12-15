@@ -1,14 +1,20 @@
 import fs from 'fs';
 import path from 'path';
 import { getDatabasePath, getPrismaClient } from '../database/client';
-import { getLocalDataPath, getUploadsPath } from './file.service';
+import { getUploadsPath, resolveLocalDataPath } from './file.service';
 
 export interface LocalDataSyncResult {
   localDataPath: string;
+  isCustomPath: boolean;
   schoolsSynced: number;
   studentsCount: number;
   teachersCount: number;
   classesCount: number;
+  admissionsCount: number;
+  paymentsCount: number;
+  attendanceCount: number;
+  examsCount: number;
+  resultsCount: number;
   migratedUploadFiles: number;
   syncedAt: string;
 }
@@ -78,6 +84,31 @@ function paiseToRupees(paise: number | null | undefined): number {
   return Math.round(((paise || 0) / 100) * 100) / 100;
 }
 
+function toMonthKey(value: Date | string | null | undefined): string {
+  if (!value) return 'unknown';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return 'unknown';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function toDateKey(value: Date | string | null | undefined): string {
+  if (!value) return 'unknown';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return 'unknown';
+  return d.toISOString().split('T')[0];
+}
+
+function groupByMonth<T>(items: T[], getDate: (item: T) => Date | string | null | undefined): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const item of items) {
+    const key = toMonthKey(getDate(item));
+    const list = map.get(key) || [];
+    list.push(item);
+    map.set(key, list);
+  }
+  return map;
+}
+
 /**
  * Moves any legacy flat upload files (uploads/photos/* or uploads/documents/*)
  * into structured entity upload folders (uploads/students/* or uploads/teachers/*)
@@ -125,7 +156,6 @@ async function migrateLegacyUploadsToEntityFolders(): Promise<number> {
 
   const oldPathsToCheckForCleanup = new Set<string>();
 
-  // 1. Students photos & documents
   const students = await db.student.findMany({
     select: { id: true, photoPath: true, documents: { select: { id: true, filePath: true } } },
   });
@@ -148,7 +178,6 @@ async function migrateLegacyUploadsToEntityFolders(): Promise<number> {
     }
   }
 
-  // 2. Teachers photos & documents
   const teachers = await db.teacher.findMany({
     select: { id: true, photoPath: true, documents: { select: { id: true, filePath: true } } },
   });
@@ -171,7 +200,6 @@ async function migrateLegacyUploadsToEntityFolders(): Promise<number> {
     }
   }
 
-  // 3. Admissions photos
   const admissions = await db.admission.findMany({
     where: { photoPath: { not: null } },
     select: { id: true, photoPath: true },
@@ -187,7 +215,6 @@ async function migrateLegacyUploadsToEntityFolders(): Promise<number> {
     }
   }
 
-  // Remove old copies only when no remaining DB row references them
   for (const oldPath of oldPathsToCheckForCleanup) {
     const [stuRef, teaRef, docRef, admRef] = await Promise.all([
       db.student.count({ where: { photoPath: oldPath } }),
@@ -217,32 +244,88 @@ async function migrateLegacyUploadsToEntityFolders(): Promise<number> {
   return migratedCount;
 }
 
+interface ScopeStats {
+  studentsCount: number;
+  teachersCount: number;
+  classesCount: number;
+  admissionsCount: number;
+  paymentsCount: number;
+  attendanceCount: number;
+  examsCount: number;
+  resultsCount: number;
+}
+
 /**
- * Writes structured students/, teachers/, and classes/ folders for a single school scope.
+ * Writes structured JSON folders for all school entities in a single school scope.
  */
 async function syncSchoolScope(
   baseDir: string,
-  schoolFilter: { schoolId?: string | null },
+  schoolId: string | undefined,
   includeUnassignedSchool: boolean
-): Promise<{ studentsCount: number; teachersCount: number; classesCount: number }> {
+): Promise<ScopeStats> {
   const db = getPrismaClient();
 
-  const whereScope =
-    schoolFilter.schoolId !== undefined
-      ? includeUnassignedSchool
-        ? { OR: [{ schoolId: schoolFilter.schoolId }, { schoolId: null }] }
-        : { schoolId: schoolFilter.schoolId }
-      : {};
+  const whereScope = schoolId !== undefined
+    ? includeUnassignedSchool
+      ? { OR: [{ schoolId }, { schoolId: null }] }
+      : { schoolId }
+    : {};
+
+  const managedFolders = [
+    'students',
+    'teachers',
+    'classes',
+    'subjects',
+    'admissions',
+    'fees',
+    'attendance',
+    'exams-and-results',
+    'users',
+    'notifications',
+    'audit-logs',
+    'settings',
+    'academic-years',
+    'grading-rules',
+  ];
+  for (const folder of managedFolders) {
+    clearAndEnsureDir(path.join(baseDir, folder));
+  }
 
   const studentsDir = path.join(baseDir, 'students');
   const teachersDir = path.join(baseDir, 'teachers');
   const classesDir = path.join(baseDir, 'classes');
 
-  clearAndEnsureDir(studentsDir);
-  clearAndEnsureDir(teachersDir);
-  clearAndEnsureDir(classesDir);
-
-  const [students, teachers, classes] = await Promise.all([
+  const [
+    schoolRecord,
+    schoolSettings,
+    schoolFeatures,
+    receiptCounters,
+    admissionCounters,
+    academicYears,
+    gradingRules,
+    students,
+    teachers,
+    classes,
+    subjects,
+    admissions,
+    feeCategories,
+    feeStructures,
+    studentFees,
+    feePayments,
+    attendances,
+    exams,
+    results,
+    users,
+    notifications,
+    auditLogs,
+  ] = await Promise.all([
+    schoolId ? db.school.findUnique({ where: { id: schoolId } }) : db.school.findFirst({ orderBy: { createdAt: 'asc' } }),
+    db.schoolSetting.findMany({ where: whereScope, orderBy: { createdAt: 'asc' } }),
+    schoolId ? db.schoolFeature.findMany({ where: { schoolId }, orderBy: { featureId: 'asc' } }) : Promise.resolve([]),
+    db.receiptCounter.findMany({ where: whereScope, orderBy: { year: 'asc' } }),
+    db.admissionCounter.findMany({ where: whereScope, orderBy: { year: 'asc' } }),
+    db.academicYear.findMany({ where: whereScope, orderBy: { startDate: 'desc' } }),
+    db.gradingRule.findMany({ where: whereScope, orderBy: { sortOrder: 'asc' } }),
     db.student.findMany({
       where: whereScope,
       include: {
@@ -255,10 +338,8 @@ async function syncSchoolScope(
           orderBy: { createdAt: 'desc' },
         },
         feePayments: {
-          where: { status: 'COMPLETED' },
-          include: { feeCategory: true },
+          include: { feeCategory: true, academicYear: true },
           orderBy: { paymentDate: 'desc' },
-          take: 25,
         },
       },
       orderBy: [{ class: { numericOrder: 'asc' } }, { name: 'asc' }],
@@ -273,7 +354,7 @@ async function syncSchoolScope(
       orderBy: { name: 'asc' },
     }),
     db.class.findMany({
-      where: { ...whereScope, deletedAt: null },
+      where: whereScope,
       include: {
         sections: {
           where: { deletedAt: null },
@@ -299,20 +380,183 @@ async function syncSchoolScope(
       },
       orderBy: { numericOrder: 'asc' },
     }),
+    db.subject.findMany({
+      where: whereScope,
+      include: {
+        class: { select: { id: true, name: true } },
+        teacher: { select: { id: true, employeeId: true, name: true } },
+      },
+      orderBy: [{ class: { numericOrder: 'asc' } }, { name: 'asc' }],
+    }),
+    db.admission.findMany({
+      where: whereScope,
+      include: {
+        academicYear: { select: { id: true, name: true } },
+        student: { select: { id: true, studentId: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+    db.feeCategory.findMany({ where: whereScope, orderBy: { sortOrder: 'asc' } }),
+    db.feeStructure.findMany({
+      where: whereScope,
+      include: {
+        academicYear: { select: { id: true, name: true } },
+        class: { select: { id: true, name: true } },
+        items: { include: { feeCategory: { select: { id: true, name: true } } } },
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+    db.studentFee.findMany({
+      where: whereScope,
+      include: {
+        student: { select: { id: true, studentId: true, admissionNumber: true, name: true } },
+        academicYear: { select: { id: true, name: true } },
+        feeStructure: { select: { id: true, name: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+    }),
+    db.feePayment.findMany({
+      where: whereScope,
+      include: {
+        student: { select: { id: true, studentId: true, admissionNumber: true, name: true } },
+        academicYear: { select: { id: true, name: true } },
+        feeCategory: { select: { id: true, name: true } },
+        collectedBy: { select: { id: true, username: true, fullName: true } },
+      },
+      orderBy: { paymentDate: 'desc' },
+    }),
+    db.attendance.findMany({
+      where: whereScope,
+      include: {
+        student: { select: { id: true, studentId: true, admissionNumber: true, name: true, rollNumber: true } },
+        section: { include: { class: { select: { id: true, name: true } } } },
+        academicYear: { select: { id: true, name: true } },
+      },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    }),
+    db.exam.findMany({
+      where: whereScope,
+      include: {
+        academicYear: { select: { id: true, name: true } },
+        class: { select: { id: true, name: true } },
+        section: { select: { id: true, name: true } },
+      },
+      orderBy: { startDate: 'desc' },
+    }),
+    db.result.findMany({
+      where: whereScope,
+      include: {
+        student: { select: { id: true, studentId: true, admissionNumber: true, name: true, rollNumber: true } },
+        subject: { select: { id: true, name: true, code: true, passingMarks: true } },
+        exam: { select: { id: true, name: true } },
+        academicYear: { select: { id: true, name: true } },
+      },
+      orderBy: [{ examId: 'asc' }, { subjectId: 'asc' }],
+    }),
+    db.user.findMany({
+      where: { ...whereScope, role: { not: 'CREATOR' } },
+      select: {
+        id: true,
+        schoolId: true,
+        username: true,
+        email: true,
+        fullName: true,
+        role: true,
+        isActive: true,
+        isLocked: true,
+        lockReason: true,
+        forcePasswordChange: true,
+        lastLoginAt: true,
+        createdAt: true,
+        updatedAt: true,
+        deletedAt: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    }),
+    db.notification.findMany({ where: whereScope, orderBy: { createdAt: 'desc' } }),
+    db.auditLog.findMany({
+      where: whereScope,
+      include: { user: { select: { id: true, username: true, fullName: true, role: true } } },
+      orderBy: { createdAt: 'desc' },
+    }),
   ]);
 
-  // ── 1. STUDENTS FOLDER ──
-  const activeStudentsSummary: Array<Record<string, unknown>> = [];
+  // ── 1. SCHOOL SETTINGS & METADATA ──
+  const settingsDir = path.join(baseDir, 'settings');
+  const assetsDir = path.join(settingsDir, 'assets');
+  const copiedAssets = schoolRecord
+    ? {
+        logo: copyLocalAttachment(schoolRecord.logoPath, assetsDir, 'school_logo'),
+        favicon: copyLocalAttachment(schoolRecord.faviconPath, assetsDir, 'school_favicon'),
+        signature: copyLocalAttachment(schoolRecord.signaturePath, assetsDir, 'principal_signature'),
+        stamp: copyLocalAttachment(schoolRecord.stampPath, assetsDir, 'school_stamp'),
+      }
+    : null;
+
+  writeJsonFile(path.join(settingsDir, 'school.json'), {
+    school: schoolRecord,
+    settings: schoolSettings,
+    features: schoolFeatures,
+    receiptCounters,
+    admissionCounters,
+    copiedAssets,
+  });
+
+  writeJsonFile(path.join(baseDir, 'academic-years', 'academic-years.json'), {
+    total: academicYears.length,
+    academicYears,
+  });
+
+  writeJsonFile(path.join(baseDir, 'grading-rules', 'grading-rules.json'), {
+    total: gradingRules.length,
+    gradingRules,
+  });
+
+  writeJsonFile(path.join(baseDir, 'users', 'users.json'), {
+    total: users.length,
+    users,
+  });
+
+  writeJsonFile(path.join(baseDir, 'notifications', 'notifications.json'), {
+    total: notifications.length,
+    notifications,
+  });
+
+  // ── 2. STUDENTS FOLDER (Class -> Section -> Student) ──
+  const activeStudentsFull: Array<Record<string, unknown>> = [];
+  const classStudentsMap = new Map<string, Array<Record<string, unknown>>>();
+  const sectionStudentsMap = new Map<string, Array<Record<string, unknown>>>();
   const usedStudentFolders = new Set<string>();
+
+  // Ensure folders exist for all active classes and their sections
+  for (const cls of classes) {
+    if (cls.deletedAt) continue;
+    const clsFolder = path.join(studentsDir, sanitizeFolderName(cls.name, 'Unassigned'));
+    fs.mkdirSync(clsFolder, { recursive: true });
+    for (const sec of cls.sections) {
+      if (sec.deletedAt) continue;
+      const secFolder = path.join(clsFolder, sanitizeFolderName(sec.name, 'Unassigned'));
+      fs.mkdirSync(secFolder, { recursive: true });
+      if (!sectionStudentsMap.has(secFolder)) {
+        sectionStudentsMap.set(secFolder, []);
+      }
+    }
+    if (!classStudentsMap.has(clsFolder)) {
+      classStudentsMap.set(clsFolder, []);
+    }
+  }
 
   for (const stu of students) {
     const isArchived = Boolean(stu.deletedAt) || stu.status === 'ARCHIVED';
     const classFolderName = sanitizeFolderName(stu.class?.name, 'Unassigned');
+    const sectionFolderName = sanitizeFolderName(stu.section?.name, 'Unassigned');
     const rawStudentFolder = sanitizeFolderName(`${stu.name}__${stu.studentId || stu.admissionNumber || stu.id.slice(0, 8)}`, stu.id);
 
+    const classDir = path.join(studentsDir, classFolderName);
+    const sectionDir = path.join(classDir, sectionFolderName);
     const parentDir = isArchived
       ? path.join(studentsDir, '_recycle-bin')
-      : path.join(studentsDir, classFolderName);
+      : sectionDir;
 
     let studentFolderPath = path.join(parentDir, rawStudentFolder);
     if (usedStudentFolders.has(studentFolderPath.toLowerCase())) {
@@ -388,11 +632,14 @@ async function syncSchoolScope(
           balanceRs: paiseToRupees(Math.max(0, netTotalPaise - f.paidPaise)),
         };
       }),
-      recentPayments: stu.feePayments.map((p) => ({
+      payments: stu.feePayments.map((p) => ({
+        id: p.id,
         receiptNumber: p.receiptNumber,
+        status: p.status,
         amountRs: paiseToRupees(p.amountPaise),
         paymentDate: p.paymentDate,
         paymentMethod: p.paymentMethod,
+        academicYear: p.academicYear?.name || null,
         category: p.feeCategory?.name || null,
         remarks: p.remarks,
       })),
@@ -407,28 +654,49 @@ async function syncSchoolScope(
     writeJsonFile(path.join(studentFolderPath, 'student.json'), studentPayload);
 
     if (!isArchived) {
-      activeStudentsSummary.push({
-        id: stu.id,
-        studentId: stu.studentId,
-        admissionNumber: stu.admissionNumber,
-        name: stu.name,
-        class: stu.class?.name || 'Unassigned',
-        section: stu.section?.name || null,
-        rollNumber: stu.rollNumber,
-        phone: stu.phone || stu.fatherMobile || null,
-        status: stu.status,
-        folder: path.relative(studentsDir, studentFolderPath).replace(/\\/g, '/'),
-      });
+      const relativeFolder = path.relative(studentsDir, studentFolderPath).replace(/\\/g, '/');
+      const fullEntry = {
+        ...studentPayload,
+        folder: relativeFolder,
+      };
+      activeStudentsFull.push(fullEntry);
+
+      const clsList = classStudentsMap.get(classDir) || [];
+      clsList.push(fullEntry);
+      classStudentsMap.set(classDir, clsList);
+
+      const secList = sectionStudentsMap.get(sectionDir) || [];
+      secList.push(fullEntry);
+      sectionStudentsMap.set(sectionDir, secList);
     }
   }
 
+  // Write section-level all-students JSON files inside each class/section folder
+  for (const [secDir, secStudents] of sectionStudentsMap.entries()) {
+    writeJsonFile(path.join(secDir, '_section_students.json'), {
+      class: path.basename(path.dirname(secDir)),
+      section: path.basename(secDir),
+      totalStudents: secStudents.length,
+      students: secStudents,
+    });
+  }
+
+  // Write class-level all-students JSON files inside each class folder
+  for (const [clsDir, clsStudents] of classStudentsMap.entries()) {
+    writeJsonFile(path.join(clsDir, '_class_students.json'), {
+      class: path.basename(clsDir),
+      totalStudents: clsStudents.length,
+      students: clsStudents,
+    });
+  }
+
   writeJsonFile(path.join(studentsDir, '_all_students.json'), {
-    totalActive: activeStudentsSummary.length,
-    totalArchived: students.length - activeStudentsSummary.length,
-    students: activeStudentsSummary,
+    totalActive: activeStudentsFull.length,
+    totalArchived: students.length - activeStudentsFull.length,
+    students: activeStudentsFull,
   });
 
-  // ── 2. TEACHERS FOLDER ──
+  // ── 3. TEACHERS FOLDER ──
   const activeTeachersSummary: Array<Record<string, unknown>> = [];
   const usedTeacherFolders = new Set<string>();
 
@@ -525,7 +793,7 @@ async function syncSchoolScope(
     teachers: activeTeachersSummary,
   });
 
-  // ── 3. CLASSES FOLDER ──
+  // ── 4. CLASSES & SUBJECTS ──
   const activeStudentsByClass = new Map<string, typeof students>();
   for (const s of students) {
     if (s.deletedAt || s.status === 'ARCHIVED' || !s.classId) continue;
@@ -538,6 +806,7 @@ async function syncSchoolScope(
   const usedClassFolders = new Set<string>();
 
   for (const cls of classes) {
+    if (cls.deletedAt) continue;
     const rawClassFolder = sanitizeFolderName(cls.name, cls.id);
     let classFolderPath = path.join(classesDir, rawClassFolder);
     if (usedClassFolders.has(classFolderPath.toLowerCase())) {
@@ -634,45 +903,313 @@ async function syncSchoolScope(
     classes: classesSummary,
   });
 
+  writeJsonFile(path.join(baseDir, 'subjects', 'subjects.json'), {
+    total: subjects.length,
+    subjects,
+  });
+
+  // ── 5. ADMISSIONS ──
+  const admissionsDir = path.join(baseDir, 'admissions');
+  const admissionStatusCounts: Record<string, number> = {};
+  const usedAdmissionFiles = new Set<string>();
+
+  for (const adm of admissions) {
+    const statusKey = sanitizeFolderName(adm.status || 'PENDING', 'PENDING');
+    admissionStatusCounts[statusKey] = (admissionStatusCounts[statusKey] || 0) + 1;
+    const rawName = sanitizeFolderName(`${adm.admissionNumber}__${adm.name}`, adm.id);
+    let filePath = path.join(admissionsDir, statusKey, `${rawName}.json`);
+    if (usedAdmissionFiles.has(filePath.toLowerCase())) {
+      filePath = path.join(admissionsDir, statusKey, `${rawName}__${adm.id.slice(0, 6)}.json`);
+    }
+    usedAdmissionFiles.add(filePath.toLowerCase());
+    writeJsonFile(filePath, adm);
+  }
+
+  writeJsonFile(path.join(admissionsDir, '_all_admissions.json'), {
+    total: admissions.length,
+    statusCounts: admissionStatusCounts,
+    admissions: admissions.map((a) => ({
+      id: a.id,
+      admissionNumber: a.admissionNumber,
+      name: a.name,
+      status: a.status,
+      academicYear: a.academicYear?.name || null,
+      studentId: a.student?.studentId || null,
+      admissionDate: a.admissionDate,
+      phone: a.phone || a.fatherMobile || null,
+    })),
+  });
+
+  // ── 6. FEES & PAYMENTS ──
+  const feesDir = path.join(baseDir, 'fees');
+  const paymentsDir = path.join(feesDir, 'payments');
+
+  writeJsonFile(path.join(feesDir, 'fee-categories.json'), {
+    total: feeCategories.length,
+    categories: feeCategories,
+  });
+
+  writeJsonFile(path.join(feesDir, 'fee-structures.json'), {
+    total: feeStructures.length,
+    structures: feeStructures.map((fsItem) => ({
+      ...fsItem,
+      totalRs: paiseToRupees(fsItem.totalPaise),
+      items: fsItem.items.map((item) => ({
+        ...item,
+        amountRs: paiseToRupees(item.amountPaise),
+      })),
+    })),
+  });
+
+  writeJsonFile(path.join(feesDir, 'student-fees.json'), {
+    total: studentFees.length,
+    studentFees: studentFees.map((sf) => {
+      const netTotal = Math.max(0, sf.totalPaise + (sf.previousDuePaise || 0) - (sf.discountPaise || 0));
+      return {
+        ...sf,
+        totalRs: paiseToRupees(sf.totalPaise),
+        previousDueRs: paiseToRupees(sf.previousDuePaise),
+        discountRs: paiseToRupees(sf.discountPaise),
+        paidRs: paiseToRupees(sf.paidPaise),
+        balanceRs: paiseToRupees(Math.max(0, netTotal - sf.paidPaise)),
+      };
+    }),
+  });
+
+  const paymentsWithRs = feePayments.map((p) => ({
+    ...p,
+    amountRs: paiseToRupees(p.amountPaise),
+    previousDueRs: paiseToRupees(p.previousDuePaise),
+    currentDueRs: paiseToRupees(p.currentDuePaise),
+  }));
+
+  const paymentsByMonth = groupByMonth(paymentsWithRs, (p) => p.paymentDate);
+  for (const [month, monthPayments] of paymentsByMonth.entries()) {
+    writeJsonFile(path.join(paymentsDir, `payments-${month}.json`), {
+      month,
+      count: monthPayments.length,
+      totalCompletedRs: paiseToRupees(
+        monthPayments.filter((p) => p.status === 'COMPLETED').reduce((sum, p) => sum + p.amountPaise, 0)
+      ),
+      payments: monthPayments,
+    });
+  }
+
+  writeJsonFile(path.join(paymentsDir, '_all_payments.json'), {
+    totalPayments: paymentsWithRs.length,
+    totalCompletedRs: paiseToRupees(
+      paymentsWithRs.filter((p) => p.status === 'COMPLETED').reduce((sum, p) => sum + p.amountPaise, 0)
+    ),
+    months: Array.from(paymentsByMonth.keys()).sort().reverse(),
+    payments: paymentsWithRs,
+  });
+
+  // ── 7. ATTENDANCE ──
+  const attendanceDir = path.join(baseDir, 'attendance');
+  const attendanceByMonth = groupByMonth(attendances, (a) => a.date);
+  const attendanceStatusTotals: Record<string, number> = {};
+
+  for (const record of attendances) {
+    attendanceStatusTotals[record.status] = (attendanceStatusTotals[record.status] || 0) + 1;
+  }
+
+  for (const [month, monthRecords] of attendanceByMonth.entries()) {
+    const byDate: Record<string, typeof monthRecords> = {};
+    for (const rec of monthRecords) {
+      const dateKey = toDateKey(rec.date);
+      if (!byDate[dateKey]) byDate[dateKey] = [];
+      byDate[dateKey].push(rec);
+    }
+    writeJsonFile(path.join(attendanceDir, `attendance-${month}.json`), {
+      month,
+      totalRecords: monthRecords.length,
+      dates: byDate,
+    });
+  }
+
+  writeJsonFile(path.join(attendanceDir, '_summary.json'), {
+    totalRecords: attendances.length,
+    statusCounts: attendanceStatusTotals,
+    months: Array.from(attendanceByMonth.keys()).sort().reverse(),
+  });
+
+  // ── 8. EXAMS & RESULTS ──
+  const examsDir = path.join(baseDir, 'exams-and-results');
+  const resultsByExam = new Map<string, typeof results>();
+  for (const r of results) {
+    const list = resultsByExam.get(r.examId) || [];
+    list.push(r);
+    resultsByExam.set(r.examId, list);
+  }
+
+  const usedExamFolders = new Set<string>();
+  const examsSummary: Array<Record<string, unknown>> = [];
+
+  for (const ex of exams) {
+    const rawExamFolder = sanitizeFolderName(`${ex.name}__${ex.class?.name || 'Class'}__${ex.id.slice(0, 6)}`, ex.id);
+    let examFolder = path.join(examsDir, rawExamFolder);
+    if (usedExamFolders.has(examFolder.toLowerCase())) {
+      examFolder = path.join(examsDir, `${rawExamFolder}__${ex.id.slice(0, 8)}`);
+    }
+    usedExamFolders.add(examFolder.toLowerCase());
+
+    const examResults = resultsByExam.get(ex.id) || [];
+    writeJsonFile(path.join(examFolder, 'exam.json'), {
+      exam: ex,
+      resultsCount: examResults.length,
+      results: examResults,
+    });
+
+    examsSummary.push({
+      id: ex.id,
+      name: ex.name,
+      class: ex.class?.name || null,
+      section: ex.section?.name || null,
+      academicYear: ex.academicYear?.name || null,
+      startDate: ex.startDate,
+      endDate: ex.endDate,
+      isActive: ex.isActive,
+      resultsCount: examResults.length,
+      folder: path.relative(examsDir, examFolder).replace(/\\/g, '/'),
+    });
+  }
+
+  writeJsonFile(path.join(examsDir, '_all_exams.json'), {
+    totalExams: exams.length,
+    totalResults: results.length,
+    exams: examsSummary,
+  });
+
+  // ── 9. AUDIT LOGS ──
+  const auditDir = path.join(baseDir, 'audit-logs');
+  const auditByMonth = groupByMonth(auditLogs, (log) => log.createdAt);
+
+  for (const [month, monthLogs] of auditByMonth.entries()) {
+    writeJsonFile(path.join(auditDir, `audit-logs-${month}.json`), {
+      month,
+      total: monthLogs.length,
+      logs: monthLogs,
+    });
+  }
+
+  writeJsonFile(path.join(auditDir, '_latest.json'), {
+    totalLogs: auditLogs.length,
+    months: Array.from(auditByMonth.keys()).sort().reverse(),
+    latestLogs: auditLogs.slice(0, 200),
+  });
+
   return {
-    studentsCount: activeStudentsSummary.length,
+    studentsCount: activeStudentsFull.length,
     teachersCount: activeTeachersSummary.length,
     classesCount: classesSummary.length,
+    admissionsCount: admissions.length,
+    paymentsCount: feePayments.length,
+    attendanceCount: attendances.length,
+    examsCount: exams.length,
+    resultsCount: results.length,
   };
+}
+
+async function syncGlobalScope(
+  localDataPath: string,
+  syncedAt: string,
+  isCustomPath: boolean,
+  totals: ScopeStats & { schoolsSynced: number; migratedUploadFiles: number }
+): Promise<void> {
+  const db = getPrismaClient();
+  const globalDir = path.join(localDataPath, '_global');
+  clearAndEnsureDir(globalDir);
+
+  const [schools, creatorUsers, systemConfigs, globalAuditLogs] = await Promise.all([
+    db.school.findMany({ orderBy: { createdAt: 'asc' } }),
+    db.user.findMany({
+      where: { role: 'CREATOR' },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        fullName: true,
+        role: true,
+        isActive: true,
+        lastLoginAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    }),
+    db.systemConfig.findMany({ orderBy: { key: 'asc' } }),
+    db.auditLog.findMany({
+      where: { schoolId: null },
+      include: { user: { select: { id: true, username: true, fullName: true, role: true } } },
+      orderBy: { createdAt: 'desc' },
+    }),
+  ]);
+
+  writeJsonFile(path.join(globalDir, 'schools.json'), {
+    total: schools.length,
+    schools,
+  });
+
+  writeJsonFile(path.join(globalDir, 'creator-users.json'), {
+    total: creatorUsers.length,
+    users: creatorUsers,
+  });
+
+  writeJsonFile(path.join(globalDir, 'system-config.json'), {
+    total: systemConfigs.length,
+    configs: systemConfigs,
+  });
+
+  writeJsonFile(path.join(globalDir, 'global-audit-logs.json'), {
+    total: globalAuditLogs.length,
+    logs: globalAuditLogs,
+  });
+
+  writeJsonFile(path.join(globalDir, 'manifest.json'), {
+    schemaVersion: 2,
+    syncedAt,
+    localDataPath,
+    isCustomPath,
+    databasePath: path.resolve(getDatabasePath()),
+    uploadsPath: path.resolve(getUploadsPath()),
+    totals,
+  });
 }
 
 async function runSyncInternal(): Promise<LocalDataSyncResult> {
   const db = getPrismaClient();
-  const localDataPath = path.resolve(getLocalDataPath());
+  const resolved = await resolveLocalDataPath();
+  const localDataPath = path.resolve(resolved.localDataPath);
   fs.mkdirSync(localDataPath, { recursive: true });
 
   const migratedUploadFiles = await migrateLegacyUploadsToEntityFolders();
   const schools = await db.school.findMany({ orderBy: { createdAt: 'asc' } });
 
-  let totalStudents = 0;
-  let totalTeachers = 0;
-  let totalClasses = 0;
+  const totals: ScopeStats = {
+    studentsCount: 0,
+    teachersCount: 0,
+    classesCount: 0,
+    admissionsCount: 0,
+    paymentsCount: 0,
+    attendanceCount: 0,
+    examsCount: 0,
+    resultsCount: 0,
+  };
   const syncedAt = new Date().toISOString();
 
   if (schools.length <= 1) {
-    // Single-school layout: keep students/, teachers/, classes/ right at local-data root
     const staleSchoolsDir = path.join(localDataPath, 'schools');
     if (fs.existsSync(staleSchoolsDir)) {
       fs.rmSync(staleSchoolsDir, { recursive: true, force: true });
     }
-    const singleSchoolId = schools[0]?.id;
-    const stats = await syncSchoolScope(
-      localDataPath,
-      singleSchoolId ? { schoolId: singleSchoolId } : {},
-      true
-    );
-    totalStudents = stats.studentsCount;
-    totalTeachers = stats.teachersCount;
-    totalClasses = stats.classesCount;
+    const stats = await syncSchoolScope(localDataPath, schools[0]?.id, true);
+    Object.assign(totals, stats);
   } else {
-    // Multi-school layout: scope each school under local-data/schools/<SchoolName>__<Code>/
-    for (const rootFolder of ['students', 'teachers', 'classes']) {
-      const stale = path.join(localDataPath, rootFolder);
+    for (const staleRootFolder of [
+      'students', 'teachers', 'classes', 'subjects', 'admissions', 'fees',
+      'attendance', 'exams-and-results', 'users', 'notifications', 'audit-logs',
+      'settings', 'academic-years', 'grading-rules',
+    ]) {
+      const stale = path.join(localDataPath, staleRootFolder);
       if (fs.existsSync(stale)) {
         fs.rmSync(stale, { recursive: true, force: true });
       }
@@ -688,14 +1225,15 @@ async function runSyncInternal(): Promise<LocalDataSyncResult> {
       const schoolDir = path.join(schoolsRoot, folderName);
       fs.mkdirSync(schoolDir, { recursive: true });
 
-      const stats = await syncSchoolScope(
-        schoolDir,
-        { schoolId: sch.id },
-        i === 0
-      );
-      totalStudents += stats.studentsCount;
-      totalTeachers += stats.teachersCount;
-      totalClasses += stats.classesCount;
+      const stats = await syncSchoolScope(schoolDir, sch.id, i === 0);
+      totals.studentsCount += stats.studentsCount;
+      totals.teachersCount += stats.teachersCount;
+      totals.classesCount += stats.classesCount;
+      totals.admissionsCount += stats.admissionsCount;
+      totals.paymentsCount += stats.paymentsCount;
+      totals.attendanceCount += stats.attendanceCount;
+      totals.examsCount += stats.examsCount;
+      totals.resultsCount += stats.resultsCount;
 
       schoolSummaries.push({
         id: sch.id,
@@ -706,56 +1244,314 @@ async function runSyncInternal(): Promise<LocalDataSyncResult> {
         ...stats,
       });
     }
+
     writeJsonFile(path.join(schoolsRoot, '_all_schools.json'), {
       totalSchools: schools.length,
       schools: schoolSummaries,
     });
   }
 
+  const schoolsSynced = Math.max(1, schools.length);
+  await syncGlobalScope(localDataPath, syncedAt, resolved.isCustom, {
+    ...totals,
+    schoolsSynced,
+    migratedUploadFiles,
+  });
+
   const readmeLines = [
-    'CK CAREER ACADEMY - Local Structured Data Folder',
-    '================================================',
+    'CK CAREER ACADEMY - Local JSON Data Storage',
+    '===========================================',
     `Last Synced : ${syncedAt}`,
+    `JSON Folder : ${localDataPath}${resolved.isCustom ? ' (Custom)' : ' (Default)'}`,
     `Source DB   : ${path.resolve(getDatabasePath())}`,
     `Uploads Dir : ${path.resolve(getUploadsPath())}`,
     '',
     'Folder Structure:',
     schools.length <= 1
       ? [
-          '  - students/  -> Organized by Class (<ClassName>/<StudentName>__<ID>/student.json + documents/)',
-          '  - teachers/  -> Organized by Teacher (<TeacherName>__<EmpID>/teacher.json + documents/)',
-          '  - classes/   -> Organized by Class (<ClassName>/class.json + sections/*.json)',
+          '  - students/          -> Class -> Section -> Student JSON profiles (<ClassName>/<SectionName>/<StudentName>__<ID>/student.json + _section_students.json + _class_students.json + _all_students.json)',
+          '  - teachers/          -> Teacher JSON profiles, assignments & documents',
+          '  - classes/           -> Class JSON details, sections, subjects & rosters',
+          '  - subjects/          -> Subjects list JSON',
+          '  - admissions/        -> Admission records grouped by status',
+          '  - fees/              -> Categories, structures, student ledgers & monthly payments JSON',
+          '  - attendance/        -> Monthly & daily attendance JSON records',
+          '  - exams-and-results/ -> Exams & marks/results JSON per exam',
+          '  - academic-years/    -> Academic sessions JSON',
+          '  - grading-rules/     -> Grading scale JSON',
+          '  - settings/          -> School profile, settings, features & counters JSON',
+          '  - users/             -> Staff account metadata JSON',
+          '  - notifications/     -> Notifications JSON',
+          '  - audit-logs/        -> Monthly & latest audit logs JSON',
+          '  - _global/           -> Global schools list, system config & sync manifest JSON',
         ].join('\n')
       : [
-          '  - schools/<SchoolName>__<Code>/students/  -> Class-wise student profiles & documents',
-          '  - schools/<SchoolName>__<Code>/teachers/  -> Teacher profiles, assignments & documents',
-          '  - schools/<SchoolName>__<Code>/classes/   -> Class details, sections, subjects & rosters',
+          '  - schools/<SchoolName>__<Code>/ -> Complete JSON data folders per school',
+          '  - _global/                      -> Global schools list, system config & sync manifest JSON',
         ].join('\n'),
     '',
-    `Summary: ${totalStudents} active students | ${totalTeachers} active teachers | ${totalClasses} active classes`,
+    `Summary: ${totals.studentsCount} active students | ${totals.teachersCount} active teachers | ${totals.classesCount} active classes | ${totals.admissionsCount} admissions | ${totals.paymentsCount} payments | ${totals.attendanceCount} attendance records | ${totals.examsCount} exams | ${totals.resultsCount} results`,
     '',
-    'Note: This folder is automatically updated when you create, edit, or delete records in the app.',
-    'The primary database remains SQLite (dev.db / school.db).',
+    'Note: Every change saved in the application automatically updates these local JSON files.',
   ];
   fs.writeFileSync(path.join(localDataPath, 'README.txt'), readmeLines.join('\n'), 'utf8');
 
   return {
     localDataPath,
-    schoolsSynced: Math.max(1, schools.length),
-    studentsCount: totalStudents,
-    teachersCount: totalTeachers,
-    classesCount: totalClasses,
+    isCustomPath: resolved.isCustom,
+    schoolsSynced,
+    ...totals,
     migratedUploadFiles,
     syncedAt,
   };
 }
 
+// ==================== FULL JSON SNAPSHOT BACKUP & RESTORE ====================
+
+export interface JsonBackupPayload {
+  format: 'ckca-json-backup';
+  version: number;
+  exportedAt: string;
+  tables: {
+    systemConfigs: unknown[];
+    schools: unknown[];
+    users: unknown[];
+    sessions: unknown[];
+    schoolFeatures: unknown[];
+    schoolSettings: unknown[];
+    gradingRules: unknown[];
+    feeCategories: unknown[];
+    academicYears: unknown[];
+    classes: unknown[];
+    teachers: unknown[];
+    sections: unknown[];
+    students: unknown[];
+    admissions: unknown[];
+    subjects: unknown[];
+    feeStructures: unknown[];
+    feeStructureItems: unknown[];
+    studentFees: unknown[];
+    feePayments: unknown[];
+    attendances: unknown[];
+    exams: unknown[];
+    results: unknown[];
+    documents: unknown[];
+    notifications: unknown[];
+    auditLogs: unknown[];
+    receiptCounters: unknown[];
+    admissionCounters: unknown[];
+  };
+}
+
+export async function exportFullJsonSnapshot(filePath: string): Promise<string> {
+  const db = getPrismaClient();
+  const [
+    systemConfigs,
+    schools,
+    users,
+    sessions,
+    schoolFeatures,
+    schoolSettings,
+    gradingRules,
+    feeCategories,
+    academicYears,
+    classes,
+    teachers,
+    sections,
+    students,
+    admissions,
+    subjects,
+    feeStructures,
+    feeStructureItems,
+    studentFees,
+    feePayments,
+    attendances,
+    exams,
+    results,
+    documents,
+    notifications,
+    auditLogs,
+    receiptCounters,
+    admissionCounters,
+  ] = await Promise.all([
+    db.systemConfig.findMany(),
+    db.school.findMany(),
+    db.user.findMany(),
+    db.session.findMany(),
+    db.schoolFeature.findMany(),
+    db.schoolSetting.findMany(),
+    db.gradingRule.findMany(),
+    db.feeCategory.findMany(),
+    db.academicYear.findMany(),
+    db.class.findMany(),
+    db.teacher.findMany(),
+    db.section.findMany(),
+    db.student.findMany(),
+    db.admission.findMany(),
+    db.subject.findMany(),
+    db.feeStructure.findMany(),
+    db.feeStructureItem.findMany(),
+    db.studentFee.findMany(),
+    db.feePayment.findMany(),
+    db.attendance.findMany(),
+    db.exam.findMany(),
+    db.result.findMany(),
+    db.document.findMany(),
+    db.notification.findMany(),
+    db.auditLog.findMany(),
+    db.receiptCounter.findMany(),
+    db.admissionCounter.findMany(),
+  ]);
+
+  const payload: JsonBackupPayload = {
+    format: 'ckca-json-backup',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    tables: {
+      systemConfigs,
+      schools,
+      users,
+      sessions,
+      schoolFeatures,
+      schoolSettings,
+      gradingRules,
+      feeCategories,
+      academicYears,
+      classes,
+      teachers,
+      sections,
+      students,
+      admissions,
+      subjects,
+      feeStructures,
+      feeStructureItems,
+      studentFees,
+      feePayments,
+      attendances,
+      exams,
+      results,
+      documents,
+      notifications,
+      auditLogs,
+      receiptCounters,
+      admissionCounters,
+    },
+  };
+
+  writeJsonFile(filePath, payload);
+  return filePath;
+}
+
+export function validateJsonBackupFile(backupPath: string): JsonBackupPayload {
+  if (!backupPath || !fs.existsSync(backupPath)) {
+    throw new Error('Selected JSON backup file does not exist on disk.');
+  }
+  const raw = fs.readFileSync(backupPath, 'utf8');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('Selected file is not valid JSON.');
+  }
+  const candidate = parsed as Partial<JsonBackupPayload>;
+  if (
+    !candidate ||
+    candidate.format !== 'ckca-json-backup' ||
+    !candidate.tables ||
+    !Array.isArray(candidate.tables.schools) ||
+    !Array.isArray(candidate.tables.users)
+  ) {
+    throw new Error('Selected JSON file is not a valid CKCA backup snapshot.');
+  }
+  return candidate as JsonBackupPayload;
+}
+
+async function insertInChunks<T>(
+  rows: T[] | undefined,
+  inserter: (batch: T[]) => Promise<unknown>,
+  chunkSize = 200
+): Promise<void> {
+  if (!rows || rows.length === 0) return;
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const batch = rows.slice(i, i + chunkSize);
+    await inserter(batch);
+  }
+}
+
+export async function restoreFullJsonSnapshot(backupPath: string): Promise<void> {
+  const payload = validateJsonBackupFile(backupPath);
+  const t = payload.tables;
+  const db = getPrismaClient();
+
+  await db.$transaction(
+    async (tx) => {
+      // Delete in reverse foreign-key order
+      await tx.admissionCounter.deleteMany();
+      await tx.receiptCounter.deleteMany();
+      await tx.auditLog.deleteMany();
+      await tx.notification.deleteMany();
+      await tx.document.deleteMany();
+      await tx.result.deleteMany();
+      await tx.exam.deleteMany();
+      await tx.attendance.deleteMany();
+      await tx.feePayment.deleteMany();
+      await tx.studentFee.deleteMany();
+      await tx.feeStructureItem.deleteMany();
+      await tx.feeStructure.deleteMany();
+      await tx.subject.deleteMany();
+      await tx.admission.deleteMany();
+      await tx.student.deleteMany();
+      await tx.section.deleteMany();
+      await tx.teacher.deleteMany();
+      await tx.class.deleteMany();
+      await tx.academicYear.deleteMany();
+      await tx.feeCategory.deleteMany();
+      await tx.gradingRule.deleteMany();
+      await tx.schoolSetting.deleteMany();
+      await tx.schoolFeature.deleteMany();
+      await tx.session.deleteMany();
+      await tx.user.deleteMany();
+      await tx.school.deleteMany();
+      await tx.systemConfig.deleteMany();
+
+      // Insert in forward foreign-key order
+      await insertInChunks(t.systemConfigs as any[], (data) => tx.systemConfig.createMany({ data }));
+      await insertInChunks(t.schools as any[], (data) => tx.school.createMany({ data }));
+      await insertInChunks(t.users as any[], (data) => tx.user.createMany({ data }));
+      await insertInChunks(t.sessions as any[], (data) => tx.session.createMany({ data }));
+      await insertInChunks(t.schoolFeatures as any[], (data) => tx.schoolFeature.createMany({ data }));
+      await insertInChunks(t.schoolSettings as any[], (data) => tx.schoolSetting.createMany({ data }));
+      await insertInChunks(t.gradingRules as any[], (data) => tx.gradingRule.createMany({ data }));
+      await insertInChunks(t.feeCategories as any[], (data) => tx.feeCategory.createMany({ data }));
+      await insertInChunks(t.academicYears as any[], (data) => tx.academicYear.createMany({ data }));
+      await insertInChunks(t.classes as any[], (data) => tx.class.createMany({ data }));
+      await insertInChunks(t.teachers as any[], (data) => tx.teacher.createMany({ data }));
+      await insertInChunks(t.sections as any[], (data) => tx.section.createMany({ data }));
+      await insertInChunks(t.students as any[], (data) => tx.student.createMany({ data }));
+      await insertInChunks(t.admissions as any[], (data) => tx.admission.createMany({ data }));
+      await insertInChunks(t.subjects as any[], (data) => tx.subject.createMany({ data }));
+      await insertInChunks(t.feeStructures as any[], (data) => tx.feeStructure.createMany({ data }));
+      await insertInChunks(t.feeStructureItems as any[], (data) => tx.feeStructureItem.createMany({ data }));
+      await insertInChunks(t.studentFees as any[], (data) => tx.studentFee.createMany({ data }));
+      await insertInChunks(t.feePayments as any[], (data) => tx.feePayment.createMany({ data }));
+      await insertInChunks(t.attendances as any[], (data) => tx.attendance.createMany({ data }));
+      await insertInChunks(t.exams as any[], (data) => tx.exam.createMany({ data }));
+      await insertInChunks(t.results as any[], (data) => tx.result.createMany({ data }));
+      await insertInChunks(t.documents as any[], (data) => tx.document.createMany({ data }));
+      await insertInChunks(t.notifications as any[], (data) => tx.notification.createMany({ data }));
+      await insertInChunks(t.auditLogs as any[], (data) => tx.auditLog.createMany({ data }));
+      await insertInChunks(t.receiptCounters as any[], (data) => tx.receiptCounter.createMany({ data }));
+      await insertInChunks(t.admissionCounters as any[], (data) => tx.admissionCounter.createMany({ data }));
+    },
+    { maxWait: 10000, timeout: 60000 }
+  );
+}
+
 /**
- * Runs an immediate serialized sync of the SQLite database to structured local folders.
+ * Runs an immediate serialized sync of the SQLite database to structured local JSON folders.
  */
 export async function syncLocalDataFoldersNow(): Promise<LocalDataSyncResult> {
   const next = syncQueue.then(() => runSyncInternal());
-  // Keep queue alive even if a single sync throws
   syncQueue = next.catch(() => undefined);
   return next;
 }
@@ -773,4 +1569,17 @@ export function scheduleLocalDataSync(): void {
       console.error('Non-blocking local data folder sync error:', err);
     });
   }, 350);
+}
+
+/**
+ * Flushes any pending debounced sync and waits for the active sync queue to complete.
+ */
+export async function flushPendingLocalDataSync(): Promise<void> {
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+    await syncLocalDataFoldersNow();
+    return;
+  }
+  await syncQueue;
 }

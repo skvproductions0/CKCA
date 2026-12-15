@@ -654,6 +654,10 @@ export function registerIpcHandlers(): void {
     requireAuth(event, '*');
     return fileService.createBackup(customPath as string | undefined);
   });
+  handle('backup:createJson', async (event, customPath?: unknown) => {
+    requireAuth(event, '*');
+    return fileService.createJsonBackup(customPath as string | undefined);
+  });
   handle('backup:restore', async (event, path: unknown) => {
     requireAuth(event, '*');
     await fileService.restoreBackup(path as string);
@@ -666,6 +670,14 @@ export function registerIpcHandlers(): void {
   handle('backup:selectLocation', async (event) => {
     requireAuth(event, '*');
     return fileService.selectBackupLocation();
+  });
+  handle('backup:selectLocalDataLocation', async (event) => {
+    requireAuth(event, '*');
+    return fileService.selectLocalDataLocation();
+  });
+  handle('backup:setLocalDataLocation', async (event, folderPath: unknown) => {
+    const session = requireAuth(event, '*');
+    return fileService.setCustomLocalDataPath((folderPath as string | null) ?? null, session.userId);
   });
   handle('backup:storageInfo', async (event) => {
     requireAuth(event);

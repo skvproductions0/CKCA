@@ -250,6 +250,9 @@ export async function createUser(data: {
     },
   });
   const { passwordHash: _, ...safeUser } = user;
+  import('./localDataSync.service')
+    .then((m) => m.scheduleLocalDataSync())
+    .catch(() => {});
   return safeUser;
 }
 
@@ -284,6 +287,9 @@ export async function createAuditLog(
         schoolId: resolvedSchoolId,
       },
     });
+    import('./localDataSync.service')
+      .then((m) => m.scheduleLocalDataSync())
+      .catch(() => {});
   } catch {
     // Non-blocking audit log failure
   }

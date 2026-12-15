@@ -243,7 +243,9 @@ export async function getNotifications(userId?: string, schoolId?: string) {
 
 export async function markNotificationRead(id: string) {
   const db = getPrismaClient();
-  return db.notification.update({ where: { id }, data: { isRead: true } });
+  const updated = await db.notification.update({ where: { id }, data: { isRead: true } });
+  scheduleLocalDataSync();
+  return updated;
 }
 
 export async function createNotification(data: {
@@ -255,7 +257,7 @@ export async function createNotification(data: {
   schoolId?: string;
 }) {
   const db = getPrismaClient();
-  return db.notification.create({
+  const created = await db.notification.create({
     data: {
       title: data.title,
       message: data.message,
@@ -265,6 +267,8 @@ export async function createNotification(data: {
       schoolId: data.schoolId || null,
     },
   });
+  scheduleLocalDataSync();
+  return created;
 }
 
 export async function getAdmissions(filters: { status?: string; academicYearId?: string; page?: number; limit?: number; schoolId?: string } = {}, schoolId?: string) {
@@ -611,7 +615,7 @@ export async function createAdmissionWizard(data: Record<string, unknown>, userI
   });
 
   await createAuditLog(userId, draft ? 'ADMISSION_DRAFT_CREATED' : 'ADMISSION_CREATED', 'Admission', result.id, result.name, targetSchoolId);
-  if (!draft) scheduleLocalDataSync();
+  scheduleLocalDataSync();
   return result;
 }
 

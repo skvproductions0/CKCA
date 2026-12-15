@@ -220,9 +220,13 @@ const api = {
 
   backup: {
     create: (customPath?: string) => ipcRenderer.invoke('backup:create', customPath),
+    createJson: (customPath?: string) => ipcRenderer.invoke('backup:createJson', customPath),
     restore: (path: string) => ipcRenderer.invoke('backup:restore', path),
     selectFile: () => ipcRenderer.invoke('backup:select'),
     selectLocation: () => ipcRenderer.invoke('backup:selectLocation'),
+    selectLocalDataLocation: () => ipcRenderer.invoke('backup:selectLocalDataLocation'),
+    setLocalDataLocation: (folderPath: string | null) =>
+      ipcRenderer.invoke('backup:setLocalDataLocation', folderPath),
     getStorageInfo: () => ipcRenderer.invoke('backup:storageInfo'),
     syncLocalData: () => ipcRenderer.invoke('backup:syncLocalData'),
     openFolder: (folderPath: string) => ipcRenderer.invoke('backup:openFolder', folderPath),

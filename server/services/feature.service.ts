@@ -278,9 +278,12 @@ export const CHANNEL_FEATURE_MAP: Record<string, string> = {
 
   // Backup
   'backup:create': 'backup',
+  'backup:createJson': 'backup',
   'backup:restore': 'backup',
   'backup:select': 'backup',
   'backup:selectLocation': 'backup',
+  'backup:selectLocalDataLocation': 'backup',
+  'backup:setLocalDataLocation': 'backup',
   'backup:storageInfo': 'backup',
   'backup:syncLocalData': 'backup',
   'backup:openFolder': 'backup',

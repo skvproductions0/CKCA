@@ -2,7 +2,7 @@ import { app, BrowserWindow, shell, protocol, net } from 'electron';
 import path from 'path';
 import { registerIpcHandlers, cleanupSession } from './ipc';
 import { initializeDatabase, disconnectDatabase } from '../../server/database/client';
-import { scheduleLocalDataSync } from '../../server/services/localDataSync.service';
+import { scheduleLocalDataSync, flushPendingLocalDataSync } from '../../server/services/localDataSync.service';
 import { autoBackupIfEnabled } from '../../server/services/file.service';
 
 let mainWindow: BrowserWindow | null = null;
@@ -92,6 +92,7 @@ let shutdownDone = false;
 async function gracefulShutdown(): Promise<void> {
   if (shutdownDone) return;
   shutdownDone = true;
+  await flushPendingLocalDataSync().catch(() => {});
   await autoBackupIfEnabled();
   await disconnectDatabase();
 }
