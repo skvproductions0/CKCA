@@ -254,39 +254,39 @@ export default function SubjectsPage() {
 
       {/* ── Stats Summary ─────────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="card p-4 flex items-center gap-3.5 bg-gradient-to-br from-primary-50/50 via-transparent to-transparent dark:from-primary-950/20 border-primary-100 dark:border-primary-900/40">
-          <div className="w-10 h-10 rounded-xl bg-primary-100 dark:bg-primary-900/50 flex items-center justify-center text-primary-600 dark:text-primary-400 flex-shrink-0">
+        <div className="card p-4 flex items-center gap-3.5 bg-surface border-subtle">
+          <div className="w-10 h-10 rounded-xl pastel-purple flex items-center justify-center text-primary flex-shrink-0">
             <BookOpen className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-2xl font-bold text-gray-900 dark:text-white">
+            <p className="text-2xl font-bold text-ink">
               {totalSubjectsCount}
             </p>
-            <p className="text-xs text-gray-500 font-medium">Total Subjects Created</p>
+            <p className="text-xs text-ink-muted font-medium">Total Subjects Created</p>
           </div>
         </div>
 
-        <div className="card p-4 flex items-center gap-3.5 bg-gradient-to-br from-indigo-50/50 via-transparent to-transparent dark:from-indigo-950/20 border-indigo-100 dark:border-indigo-900/40">
-          <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/50 flex items-center justify-center text-indigo-600 dark:text-indigo-400 flex-shrink-0">
+        <div className="card p-4 flex items-center gap-3.5 bg-surface border-subtle">
+          <div className="w-10 h-10 rounded-xl pastel-purple flex items-center justify-center text-primary flex-shrink-0">
             <Layers className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">
-              {classesWithSubjectsCount} <span className="text-xs text-gray-400 font-normal">/ {classes.length}</span>
+            <p className="text-2xl font-bold text-primary">
+              {classesWithSubjectsCount} <span className="text-xs text-ink-muted font-normal">/ {classes.length}</span>
             </p>
-            <p className="text-xs text-gray-500 font-medium">Classes Configured</p>
+            <p className="text-xs text-ink-muted font-medium">Classes Configured</p>
           </div>
         </div>
 
-        <div className="card p-4 flex items-center gap-3.5 bg-gradient-to-br from-emerald-50/50 via-transparent to-transparent dark:from-emerald-950/20 border-emerald-100 dark:border-emerald-900/40">
-          <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center text-emerald-600 dark:text-emerald-400 flex-shrink-0">
+        <div className="card p-4 flex items-center gap-3.5 bg-surface border-subtle">
+          <div className="w-10 h-10 rounded-xl pastel-mint flex items-center justify-center text-[var(--status-success-fg)] flex-shrink-0">
             <GraduationCap className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+            <p className="text-2xl font-bold text-[var(--status-success-fg)]">
               {teachersAssignedCount}
             </p>
-            <p className="text-xs text-gray-500 font-medium">Faculty Assigned</p>
+            <p className="text-xs text-ink-muted font-medium">Faculty Assigned</p>
           </div>
         </div>
       </div>
@@ -296,10 +296,10 @@ export default function SubjectsPage() {
         {/* Class Selection Tabs */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+            <label className="text-xs font-semibold text-ink-muted uppercase tracking-wider">
               Filter by Class
             </label>
-            <span className="text-xs text-gray-400 font-medium">
+            <span className="text-xs text-ink-muted font-medium">
               Showing {filteredSubjects.length} subject{filteredSubjects.length !== 1 ? 's' : ''}
             </span>
           </div>
@@ -308,11 +308,10 @@ export default function SubjectsPage() {
             <button
               type="button"
               onClick={() => setSelectedClassId('ALL')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
-                selectedClassId === 'ALL'
-                  ? 'bg-primary-600 text-white shadow-sm ring-2 ring-primary-500/30'
-                  : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'
-              }`}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${selectedClassId === 'ALL'
+                ? 'bg-primary text-white shadow-sm ring-2 ring-[var(--color-primary-ring)]'
+                : 'bg-surface-muted text-ink-secondary hover:bg-surface-hover'
+                }`}
             >
               All Classes ({subjects.length})
             </button>
@@ -327,19 +326,17 @@ export default function SubjectsPage() {
                   key={cls.id}
                   type="button"
                   onClick={() => setSelectedClassId(cls.id)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-primary-600 text-white shadow-sm ring-2 ring-primary-500/30'
-                      : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'
-                  }`}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${isSelected
+                    ? 'bg-primary text-white shadow-sm ring-2 ring-[var(--color-primary-ring)]'
+                    : 'bg-surface-muted text-ink-secondary hover:bg-surface-hover'
+                    }`}
                 >
                   {label}
                   <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                      isSelected
-                        ? 'bg-white/20 text-white'
-                        : 'bg-gray-200 dark:bg-gray-700 text-gray-500'
-                    }`}
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full ${isSelected
+                      ? 'bg-white/20 text-white'
+                      : 'bg-surface-muted text-ink-muted'
+                      }`}
                   >
                     {count}
                   </span>
@@ -351,7 +348,7 @@ export default function SubjectsPage() {
 
         {/* Search Input */}
         <div className="relative max-w-md">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Search by subject name, code (e.g. MATH), or teacher..."
@@ -362,7 +359,7 @@ export default function SubjectsPage() {
           {search && (
             <button
               onClick={() => setSearch('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-muted hover:text-ink-secondary"
             >
               Clear
             </button>
@@ -379,8 +376,8 @@ export default function SubjectsPage() {
               search
                 ? 'No subjects match your search keyword.'
                 : selectedClassId !== 'ALL'
-                ? 'No subjects configured for this class yet.'
-                : 'Get started by creating subjects for your classes.'
+                  ? 'No subjects configured for this class yet.'
+                  : 'Get started by creating subjects for your classes.'
             }
             action={
               <Button onClick={openAddModal}>
@@ -399,20 +396,20 @@ export default function SubjectsPage() {
             return (
               <div
                 key={group.classInfo.id}
-                className="card overflow-hidden border border-gray-200 dark:border-gray-800 shadow-sm"
+                className="card overflow-hidden border border-subtle shadow-sm"
               >
                 {/* Class Section Header */}
-                <div className="px-5 py-3.5 bg-gray-50/80 dark:bg-gray-800/80 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+                <div className="px-5 py-3.5 bg-surface-muted border-b border-subtle flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-primary-100 dark:bg-primary-900/50 flex items-center justify-center text-primary-600 dark:text-primary-400 font-bold text-xs">
+                    <div className="w-7 h-7 rounded-lg pastel-purple flex items-center justify-center text-primary font-bold text-xs">
                       {group.classInfo.name.replace(/\D/g, '') || group.classInfo.name.slice(0, 2)}
                     </div>
                     <div>
-                      <h3 className="font-semibold text-gray-900 dark:text-white text-sm">
+                      <h3 className="font-semibold text-ink text-sm">
                         {classLabel}
                       </h3>
                     </div>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-primary-50 dark:bg-primary-950/40 text-primary-600 dark:text-primary-400 font-medium">
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-primary-soft text-primary font-medium">
                       {group.subjects.length} Subject{group.subjects.length > 1 ? 's' : ''}
                     </span>
                   </div>
@@ -432,7 +429,7 @@ export default function SubjectsPage() {
                       });
                       setShowModal(true);
                     }}
-                    className="text-xs text-primary-600 hover:text-primary-700"
+                    className="text-xs text-primary hover:text-primary"
                   >
                     <Plus className="w-3.5 h-3.5 mr-1" /> Add Subject to {classLabel}
                   </Button>
@@ -441,41 +438,41 @@ export default function SubjectsPage() {
                 {/* Table of Subjects in this class */}
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm min-w-[640px]">
-                    <thead className="bg-gray-50/40 dark:bg-gray-800/40 border-b border-gray-100 dark:border-gray-800">
+                    <thead className="bg-surface-muted border-b border-subtle">
                       <tr>
-                        <th className="text-left p-3.5 font-semibold text-xs text-gray-500 uppercase tracking-wider w-24">
+                        <th className="text-left p-3.5 font-semibold text-xs text-ink-muted uppercase tracking-wider w-24">
                           Code
                         </th>
-                        <th className="text-left p-3.5 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                        <th className="text-left p-3.5 font-semibold text-xs text-ink-muted uppercase tracking-wider">
                           Subject Name
                         </th>
-                        <th className="text-left p-3.5 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                        <th className="text-left p-3.5 font-semibold text-xs text-ink-muted uppercase tracking-wider">
                           Marks Evaluation
                         </th>
-                        <th className="text-left p-3.5 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                        <th className="text-left p-3.5 font-semibold text-xs text-ink-muted uppercase tracking-wider">
                           Assigned Teacher
                         </th>
-                        <th className="text-right p-3.5 font-semibold text-xs text-gray-500 uppercase tracking-wider w-28">
+                        <th className="text-right p-3.5 font-semibold text-xs text-ink-muted uppercase tracking-wider w-28">
                           Actions
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
                       {group.subjects.map((s) => (
                         <tr
                           key={s.id}
-                          className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40 transition-colors"
+                          className="hover:bg-surface-hover transition-colors"
                         >
                           {/* Code */}
                           <td className="p-3.5">
-                            <span className="px-2 py-1 rounded-md font-mono text-xs font-semibold bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-gray-700">
+                            <span className="px-2 py-1 rounded-md font-mono text-xs font-semibold bg-surface-muted text-ink border border-subtle">
                               {s.code}
                             </span>
                           </td>
 
                           {/* Name */}
                           <td className="p-3.5">
-                            <p className="font-semibold text-gray-900 dark:text-white">
+                            <p className="font-semibold text-ink">
                               {s.name}
                             </p>
                           </td>
@@ -483,10 +480,10 @@ export default function SubjectsPage() {
                           {/* Evaluation Marks */}
                           <td className="p-3.5">
                             <div className="flex items-center gap-1.5">
-                              <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-medium">
+                              <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full pastel-sky text-primary font-medium">
                                 <Award className="w-3 h-3" /> Max: {s.maxMarks}
                               </span>
-                              <span className="text-xs text-gray-400 font-medium">
+                              <span className="text-xs text-ink-muted font-medium">
                                 Pass: {s.passingMarks}
                               </span>
                             </div>
@@ -496,7 +493,7 @@ export default function SubjectsPage() {
                           <td className="p-3.5">
                             {s.teacher ? (
                               <div className="flex items-center gap-2">
-                                <div className="w-6 h-6 rounded-full overflow-hidden bg-primary-100 dark:bg-primary-900/50 flex items-center justify-center flex-shrink-0 text-primary-600 text-[10px] font-bold">
+                                <div className="w-6 h-6 rounded-full overflow-hidden pastel-purple flex items-center justify-center flex-shrink-0 text-primary text-[10px] font-bold">
                                   {s.teacher.photoPath ? (
                                     <img
                                       src={getLocalFileUrl(s.teacher.photoPath)}
@@ -507,12 +504,12 @@ export default function SubjectsPage() {
                                     s.teacher.name.charAt(0)
                                   )}
                                 </div>
-                                <span className="font-medium text-xs text-gray-800 dark:text-gray-200">
+                                <span className="font-medium text-xs text-ink">
                                   {s.teacher.name}
                                 </span>
                               </div>
                             ) : (
-                              <span className="text-xs text-gray-400 italic">
+                              <span className="text-xs text-ink-muted italic">
                                 Not assigned
                               </span>
                             )}
@@ -524,7 +521,7 @@ export default function SubjectsPage() {
                               <button
                                 type="button"
                                 onClick={() => openEditModal(s)}
-                                className="p-1.5 rounded-lg text-gray-400 hover:text-primary-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                                className="p-1.5 rounded-lg text-ink-muted hover:text-primary hover:bg-surface-hover transition-colors"
                                 title="Edit Subject"
                               >
                                 <Edit className="w-4 h-4" />
@@ -532,7 +529,7 @@ export default function SubjectsPage() {
                               <button
                                 type="button"
                                 onClick={() => setDeleteTarget(s)}
-                                className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                                className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] transition-colors"
                                 title="Delete Subject"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -561,7 +558,7 @@ export default function SubjectsPage() {
           {/* Quick Suggestions (only for new) */}
           {!editItem && (
             <div>
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
+              <p className="text-xs font-semibold text-ink-muted uppercase tracking-wider mb-2">
                 Quick Subject Suggestions
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -570,7 +567,7 @@ export default function SubjectsPage() {
                     key={sug.code}
                     type="button"
                     onClick={() => handleNameSelect(sug.name)}
-                    className="px-2.5 py-1 text-xs rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-gray-700 dark:text-gray-300 hover:text-primary-600 border border-gray-200 dark:border-gray-700 transition-colors"
+                    className="px-2.5 py-1 text-xs rounded-lg bg-surface-muted hover:bg-primary-soft text-ink-secondary hover:text-primary border border-subtle transition-colors"
                   >
                     + {sug.name}
                   </button>
@@ -640,7 +637,7 @@ export default function SubjectsPage() {
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-4 border-t border-gray-100 dark:border-gray-800">
+          <div className="flex justify-end gap-2 pt-4 border-t border-subtle">
             <Button
               type="button"
               variant="secondary"

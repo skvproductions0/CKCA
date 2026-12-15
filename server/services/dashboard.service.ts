@@ -88,7 +88,7 @@ export async function getDashboardStats(academicYearId?: string, schoolId?: stri
     }),
     getMonthlyFeeChart(academicYearId, schoolId),
     getAttendanceChart(academicYearId, schoolId),
-    getClassDistribution(academicYearId, schoolId),
+    getClassDistribution(schoolId),
     getExamPerformance(academicYearId, schoolId),
   ]);
 
@@ -185,35 +185,48 @@ async function getAttendanceChart(academicYearId?: string, schoolId?: string) {
   return data;
 }
 
-async function getClassDistribution(academicYearId?: string, schoolId?: string) {
+async function getClassDistribution(schoolId?: string) {
   const db = getPrismaClient();
+  const schoolFilter = schoolId ? { schoolId } : {};
   const classes = await db.class.findMany({
     where: {
       isActive: true,
       deletedAt: null,
-      ...(schoolId ? { schoolId } : {}),
+      ...schoolFilter,
     },
     orderBy: { numericOrder: 'asc' },
   });
 
   const data = await Promise.all(
     classes.map(async (cls) => {
-      const studentWhere: Record<string, unknown> = {
-        classId: cls.id,
-        status: 'ACTIVE',
-        deletedAt: null,
-        ...(schoolId ? { schoolId } : {}),
-      };
-      if (academicYearId) {
-        studentWhere.OR = [
-          { academicYearId },
-          { academicYearId: null },
-        ];
-      }
-      const count = await db.student.count({ where: studentWhere });
+      const count = await db.student.count({
+        where: {
+          classId: cls.id,
+          status: 'ACTIVE',
+          deletedAt: null,
+          ...schoolFilter,
+        },
+      });
       return { name: cls.name, students: count };
     })
   );
+
+  const activeClassIds = classes.map((c) => c.id);
+  const unassignedCount = await db.student.count({
+    where: {
+      status: 'ACTIVE',
+      deletedAt: null,
+      ...schoolFilter,
+      ...(activeClassIds.length > 0
+        ? { OR: [{ classId: null }, { classId: { notIn: activeClassIds } }] }
+        : {}),
+    },
+  });
+
+  if (unassignedCount > 0) {
+    data.push({ name: 'Unassigned', students: unassignedCount });
+  }
+
   return data.filter(d => d.students > 0);
 }
 

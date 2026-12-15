@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 import { useAuth } from './AuthContext';
-import { apiCall } from '../utils/helpers';
+import { apiCall, getLocalFileUrl } from '../utils/helpers';
 
 interface AppContextType {
   academicYear: { id: string; name: string } | null;
@@ -13,6 +13,7 @@ interface AppContextType {
   limits: { maxStudents: number; maxStaff: number; licenseExpiresAt: string | null };
   setAcademicYear: (year: { id: string; name: string }) => void;
   refreshSettings: () => Promise<void>;
+  settingsReady: boolean;
   darkMode: boolean;
   toggleDarkMode: () => void;
 }
@@ -20,7 +21,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, impersonatedSchoolId } = useAuth();
   const [academicYear, setAcademicYearState] = useState<{ id: string; name: string } | null>(null);
   const [academicYears, setAcademicYears] = useState<{ id: string; name: string; isCurrent: boolean }[]>([]);
   const [schoolSettings, setSchoolSettings] = useState<Record<string, any> | null>(null);
@@ -32,6 +33,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     maxStaff: 100,
     licenseExpiresAt: null,
   });
+  const [settingsReady, setSettingsReady] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sms_dark') === 'true');
 
   useEffect(() => {
@@ -77,7 +79,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           licenseExpiresAt: (settingsRecord.licenseExpiresAt as string) || null,
         });
       }
-    } catch { /* ignore on init */ }
+    } catch { /* ignore on init */ } finally {
+      setSettingsReady(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -91,7 +95,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (schoolSettings.faviconPath) {
         const link = document.querySelector("link[rel~='icon']") as HTMLLinkElement | null;
         if (link) {
-          link.href = schoolSettings.faviconPath as string;
+          link.href = getLocalFileUrl(schoolSettings.faviconPath as string);
         }
       }
     }
@@ -100,8 +104,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isAuthenticated) {
       refreshSettings();
+    } else {
+      setSettingsReady(false);
     }
-  }, [isAuthenticated, refreshSettings]);
+  }, [isAuthenticated, impersonatedSchoolId, refreshSettings]);
 
   const setAcademicYear = (year: { id: string; name: string }) => {
     setAcademicYearState(year);
@@ -121,7 +127,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     <AppContext.Provider value={{
       academicYear, academicYears, schoolSettings,
       features, isFeatureEnabled, plan, licenseWarning, limits,
-      setAcademicYear, refreshSettings, darkMode, toggleDarkMode,
+      setAcademicYear, refreshSettings, settingsReady, darkMode, toggleDarkMode,
     }}>
       {children}
     </AppContext.Provider>

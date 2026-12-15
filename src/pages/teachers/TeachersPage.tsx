@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, Edit, Trash2, User, Phone, Mail, GraduationCap } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Phone, Mail, GraduationCap } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
-import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination } from '../../components/ui/Common';
+import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination, NameAvatar, TableCheckbox } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/Modal';
-import { apiCall, getLocalFileUrl } from '../../utils/helpers';
+import { apiCall } from '../../utils/helpers';
 
 interface TeacherItem {
   id: string;
@@ -32,6 +32,12 @@ export default function TeachersPage() {
   const [deletedCount, setDeletedCount] = useState(0);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const toggleSelect = (rowId: string) =>
+    setSelectedIds((prev) => (prev.includes(rowId) ? prev.filter((x) => x !== rowId) : [...prev, rowId]));
+  const toggleSelectAll = () =>
+    setSelectedIds(selectedIds.length === teachers.length && teachers.length > 0 ? [] : teachers.map((t) => t.id));
 
   useEffect(() => {
     loadTeachers();
@@ -92,10 +98,10 @@ export default function TeachersPage() {
               onClick={() => navigate('/teachers/deleted')}
               className="flex items-center gap-1.5"
             >
-              <Trash2 className="w-4 h-4 text-gray-500" />
+              <Trash2 className="w-4 h-4 text-ink-muted" />
               Recycle Bin
               {deletedCount > 0 && (
-                <span className="ml-1 px-1.5 py-0.5 text-xs font-semibold rounded-full bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-300">
+                <span className="ml-1 px-1.5 py-0.5 text-xs font-semibold rounded-full bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] text-[var(--status-danger-fg)]">
                   {deletedCount}
                 </span>
               )}
@@ -110,7 +116,7 @@ export default function TeachersPage() {
       {/* Search Filter */}
       <div className="card p-4">
         <div className="relative max-w-md">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
           <input
             className="input pl-10 w-full"
             placeholder="Search teachers by name, employee ID, phone, or subject..."
@@ -123,7 +129,7 @@ export default function TeachersPage() {
           {search && (
             <button
               onClick={() => setSearch('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-muted hover:text-ink-secondary"
             >
               Clear
             </button>
@@ -151,123 +157,130 @@ export default function TeachersPage() {
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm min-w-[760px]">
-                <thead className="bg-gray-50 dark:bg-gray-800/80 border-b border-gray-100 dark:border-gray-800">
+                <thead className="table-head">
                   <tr>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="w-11 p-4">
+                      <TableCheckbox
+                        checked={teachers.length > 0 && selectedIds.length === teachers.length}
+                        onChange={toggleSelectAll}
+                        ariaLabel="Select all teachers"
+                      />
+                    </th>
+                    <th className="text-left p-4">
                       Teacher & Emp ID
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4">
                       Subject / Department
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4">
                       Qualification
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4">
                       Contact
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4">
                       Status
                     </th>
-                    <th className="text-right p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-right p-4">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                  {teachers.map((t) => (
-                    <tr
-                      key={t.id}
-                      className="hover:bg-gray-50/80 dark:hover:bg-gray-800/50 transition-colors"
-                    >
-                      <td className="p-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full overflow-hidden bg-primary-100 dark:bg-primary-900/60 flex items-center justify-center flex-shrink-0 border border-primary-200 dark:border-primary-800">
-                            {t.photoPath ? (
-                              <img
-                                src={getLocalFileUrl(t.photoPath)}
-                                alt={t.name}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <User className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-                            )}
+                <tbody>
+                  {teachers.map((t) => {
+                    const isSelected = selectedIds.includes(t.id);
+                    return (
+                      <tr
+                        key={t.id}
+                        className={`table-row ${isSelected ? 'table-row-selected' : ''}`}
+                      >
+                        <td className="p-4">
+                          <TableCheckbox
+                            checked={isSelected}
+                            onChange={() => toggleSelect(t.id)}
+                            ariaLabel={`Select ${t.name}`}
+                          />
+                        </td>
+                        <td className="p-4">
+                          <div className="flex items-center gap-3">
+                            <NameAvatar name={t.name} photoPath={t.photoPath} tone="sky" />
+                            <div>
+                              <p className="font-semibold text-ink">{t.name}</p>
+                              <span className="font-mono text-xs text-ink-muted">{t.employeeId}</span>
+                            </div>
                           </div>
-                          <div>
-                            <p className="font-semibold text-gray-900 dark:text-white">{t.name}</p>
-                            <span className="font-mono text-xs text-gray-400">{t.employeeId}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="p-4">
-                        <span className="font-medium text-gray-800 dark:text-gray-200">
-                          {t.subject || '-'}
-                        </span>
-                      </td>
-                      <td className="p-4 text-gray-600 dark:text-gray-300">
-                        {t.qualification ? (
-                          <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-medium">
-                            <GraduationCap className="w-3 h-3" /> {t.qualification}
+                        </td>
+                        <td className="p-4">
+                          <span className="font-medium text-ink">
+                            {t.subject || '-'}
                           </span>
-                        ) : (
-                          '-'
-                        )}
-                      </td>
-                      <td className="p-4 text-gray-600 dark:text-gray-300">
-                        <div className="space-y-0.5 text-xs">
-                          {t.phone && (
-                            <p className="flex items-center gap-1 text-gray-700 dark:text-gray-300">
-                              <Phone className="w-3 h-3 text-gray-400" /> {t.phone}
-                            </p>
+                        </td>
+                        <td className="p-4 text-ink-secondary">
+                          {t.qualification ? (
+                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full pastel-sky text-primary font-medium">
+                              <GraduationCap className="w-3 h-3" /> {t.qualification}
+                            </span>
+                          ) : (
+                            '-'
                           )}
-                          {t.email && (
-                            <p className="flex items-center gap-1 text-gray-500">
-                              <Mail className="w-3 h-3 text-gray-400" /> {t.email}
-                            </p>
-                          )}
-                          {!t.phone && !t.email && <span className="text-gray-400">-</span>}
-                        </div>
-                      </td>
-                      <td className="p-4">
-                        <Badge
-                          variant={
-                            t.status === 'ACTIVE'
-                              ? 'success'
-                              : t.status === 'ON_LEAVE'
-                              ? 'warning'
-                              : 'gray'
-                          }
-                        >
-                          {t.status}
-                        </Badge>
-                      </td>
-                      <td className="p-4 text-right">
-                        <div className="flex justify-end items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/teachers/${t.id}/edit`)}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-primary-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-                            title="Edit Teacher"
+                        </td>
+                        <td className="p-4 text-ink-secondary">
+                          <div className="space-y-0.5 text-xs">
+                            {t.phone && (
+                              <p className="flex items-center gap-1 text-ink-secondary">
+                                <Phone className="w-3 h-3 text-ink-muted" /> {t.phone}
+                              </p>
+                            )}
+                            {t.email && (
+                              <p className="flex items-center gap-1 text-ink-muted">
+                                <Mail className="w-3 h-3 text-ink-muted" /> {t.email}
+                              </p>
+                            )}
+                            {!t.phone && !t.email && <span className="text-ink-muted">-</span>}
+                          </div>
+                        </td>
+                        <td className="p-4">
+                          <Badge
+                            variant={
+                              t.status === 'ACTIVE'
+                                ? 'success'
+                                : t.status === 'ON_LEAVE'
+                                  ? 'warning'
+                                  : 'gray'
+                            }
                           >
-                            <Edit className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteId(t.id)}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                            title="Delete Teacher"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            {t.status}
+                          </Badge>
+                        </td>
+                        <td className="p-4 text-right">
+                          <div className="flex justify-end items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/teachers/${t.id}/edit`)}
+                              className="p-1.5 rounded-lg text-ink-muted hover:text-primary-600 hover:bg-surface-muted hover:bg-surface-hover transition-colors"
+                              title="Edit Teacher"
+                            >
+                              <Edit className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteId(t.id)}
+                              className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] transition-colors"
+                              title="Delete Teacher"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             {totalPages > 1 && (
-              <div className="p-4 border-t border-gray-100 dark:border-gray-800">
+              <div className="p-4 border-t border-subtle">
                 <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
               </div>
             )}

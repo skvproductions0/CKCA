@@ -359,15 +359,15 @@ export default function AdmissionFormPage() {
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* ── 1. Basic Information & Photo ───────────────────────────────── */}
-        <div className="card p-6">
-          <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-            <User className="w-4 h-4 text-primary-600" /> Basic Information & Photo
+        <div className="card p-5">
+          <h3 className="text-base font-semibold text-ink mb-4 flex items-center gap-2">
+            <User className="w-4 h-4 text-primary" /> Basic Information & Photo
           </h3>
 
           <div className="flex flex-col md:flex-row gap-6 items-start">
             {/* Photo Avatar & Controls */}
-            <div className="flex flex-col items-center gap-3 p-4 bg-gray-50 dark:bg-gray-800/40 rounded-2xl border border-gray-100 dark:border-gray-800 w-full md:w-56 flex-shrink-0 text-center">
-              <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-primary-500/20 shadow-md bg-white dark:bg-gray-700 flex items-center justify-center">
+            <div className="flex flex-col items-center gap-3 p-4 bg-surface-muted rounded-2xl border border-subtle w-full md:w-56 flex-shrink-0 text-center">
+              <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-subtle shadow-md bg-surface-muted flex items-center justify-center">
                 {form.photoPath ? (
                   <img
                     src={getLocalFileUrl(form.photoPath)}
@@ -375,10 +375,10 @@ export default function AdmissionFormPage() {
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <User className="w-12 h-12 text-gray-400" />
+                  <User className="w-12 h-12 text-ink-muted" />
                 )}
               </div>
-              <p className="text-xs text-gray-500">Student Profile Photo</p>
+              <p className="text-xs text-ink-muted">Student Profile Photo</p>
               <div className="flex gap-2">
                 <Button
                   type="button"
@@ -439,8 +439,8 @@ export default function AdmissionFormPage() {
 
               {/* Aadhaar Number */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Aadhaar Number <span className="text-gray-400 font-normal">(12 digits)</span>
+                <label className="block text-sm font-medium text-ink-secondary mb-1">
+                  Aadhaar Number <span className="text-ink-muted font-normal">(12 digits)</span>
                 </label>
                 <input
                   type="text"
@@ -454,17 +454,17 @@ export default function AdmissionFormPage() {
                   }}
                   className={`input w-full font-mono tracking-widest ${
                     aadhaarDigitsOnly.length > 0 && aadhaarDigitsOnly.length !== 12
-                      ? 'border-red-400 focus:ring-red-400'
+                      ? 'border-[var(--status-danger-fg)] focus:ring-[var(--status-danger-fg)]'
                       : ''
                   }`}
                 />
                 {aadhaarDigitsOnly.length > 0 && aadhaarDigitsOnly.length !== 12 && (
-                  <p className="text-xs text-red-500 mt-1">
+                  <p className="text-xs text-[var(--status-danger-fg)] mt-1">
                     Aadhaar must be exactly 12 digits ({aadhaarDigitsOnly.length}/12)
                   </p>
                 )}
                 {aadhaarDigitsOnly.length === 12 && (
-                  <p className="text-xs text-green-600 mt-1">✓ Valid Aadhaar number</p>
+                  <p className="text-xs text-[var(--status-success-fg)] mt-1">✓ Valid Aadhaar number</p>
                 )}
               </div>
 
@@ -481,8 +481,8 @@ export default function AdmissionFormPage() {
         </div>
 
         {/* ── 2. Academic & Class Information ─────────────────────────────── */}
-        <div className="card p-6">
-          <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="card p-5">
+          <h3 className="text-base font-semibold text-ink mb-4">
             Academic & Class Information
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -547,15 +547,15 @@ export default function AdmissionFormPage() {
         </div>
 
         {/* ── 3. Parent & Guardian Details ─────────────────────────────────── */}
-        <div className="card p-6">
-          <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="card p-5">
+          <h3 className="text-base font-semibold text-ink mb-4">
             Parent & Guardian Details
           </h3>
 
           <div className="space-y-6">
             {/* Father */}
             <div>
-              <p className="text-xs font-semibold text-primary-600 uppercase tracking-wider mb-3">
+              <p className="text-xs font-semibold text-primary uppercase tracking-wider mb-3">
                 Father's Information
               </p>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -565,7 +565,7 @@ export default function AdmissionFormPage() {
                   onChange={(e) => setForm((prev) => ({ ...prev, fatherName: e.target.value }))}
                 />
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-ink-secondary mb-1">
                     Father's Mobile
                   </label>
                   <input
@@ -581,7 +581,7 @@ export default function AdmissionFormPage() {
                     className="input w-full"
                   />
                   {form.fatherMobile.length > 0 && form.fatherMobile.length < 10 && (
-                    <p className="text-xs text-orange-500 mt-1">
+                    <p className="text-xs text-[var(--pastel-peach-fg)] mt-1">
                       {form.fatherMobile.length}/10 digits
                     </p>
                   )}
@@ -604,7 +604,7 @@ export default function AdmissionFormPage() {
 
             {/* Mother */}
             <div>
-              <p className="text-xs font-semibold text-primary-600 uppercase tracking-wider mb-3">
+              <p className="text-xs font-semibold text-primary uppercase tracking-wider mb-3">
                 Mother's Information
               </p>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -614,7 +614,7 @@ export default function AdmissionFormPage() {
                   onChange={(e) => setForm((prev) => ({ ...prev, motherName: e.target.value }))}
                 />
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-ink-secondary mb-1">
                     Mother's Mobile
                   </label>
                   <input
@@ -630,7 +630,7 @@ export default function AdmissionFormPage() {
                     className="input w-full"
                   />
                   {form.motherMobile.length > 0 && form.motherMobile.length < 10 && (
-                    <p className="text-xs text-orange-500 mt-1">
+                    <p className="text-xs text-[var(--pastel-peach-fg)] mt-1">
                       {form.motherMobile.length}/10 digits
                     </p>
                   )}
@@ -653,7 +653,7 @@ export default function AdmissionFormPage() {
 
             {/* Guardian */}
             <div>
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">
+              <p className="text-xs font-semibold text-ink-muted uppercase tracking-wider mb-3">
                 Guardian's Information (If Applicable)
               </p>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -693,8 +693,8 @@ export default function AdmissionFormPage() {
         </div>
 
         {/* ── 4. Contact & Address Details ─────────────────────────────────── */}
-        <div className="card p-6">
-          <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="card p-5">
+          <h3 className="text-base font-semibold text-ink mb-4">
             Contact & Address Details
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -729,18 +729,18 @@ export default function AdmissionFormPage() {
         </div>
 
         {/* ── 5. Student Documents & Attachments ───────────────────────────── */}
-        <div className="card p-6">
+        <div className="card p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+              <h3 className="text-base font-semibold text-ink">
                 Student & Parent Documents
               </h3>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-ink-muted">
                 Attach document copies (PDF, JPG, PNG, DOC - Max 5MB each)
               </p>
             </div>
             {documents.length > 0 && (
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300">
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-full pastel-purple">
                 {documents.length} Attached
               </span>
             )}
@@ -749,29 +749,29 @@ export default function AdmissionFormPage() {
           {/* Attached Documents List */}
           {documents.length > 0 && (
             <div className="mb-6 space-y-2">
-              <p className="text-xs font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider">
+              <p className="text-xs font-semibold text-ink-secondary uppercase tracking-wider">
                 Attached Files
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {documents.map((doc) => (
                   <div
                     key={doc.id}
-                    className="flex items-center justify-between p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60"
+                    className="flex items-center justify-between p-3 rounded-xl border border-subtle bg-surface-muted"
                   >
                     <div className="flex items-center gap-2.5 overflow-hidden">
-                      <FileText className="w-5 h-5 text-primary-600 flex-shrink-0" />
+                      <FileText className="w-5 h-5 text-primary flex-shrink-0" />
                       <div className="overflow-hidden">
-                        <p className="text-xs font-semibold text-gray-800 dark:text-gray-200 truncate">
+                        <p className="text-xs font-semibold text-ink truncate">
                           {doc.docLabel || doc.name}
                         </p>
-                        <p className="text-[10px] text-gray-400 truncate">{doc.name}</p>
+                        <p className="text-[10px] text-ink-muted truncate">{doc.name}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => setPreviewDoc(doc)}
-                        className="p-1 text-gray-400 hover:text-primary-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+                        className="p-1 text-ink-muted hover:text-primary rounded-lg hover:bg-surface-hover"
                         title="Preview document"
                       >
                         <Eye className="w-4 h-4" />
@@ -779,7 +779,7 @@ export default function AdmissionFormPage() {
                       <button
                         type="button"
                         onClick={() => removeDoc(doc.id)}
-                        className="p-1 text-gray-400 hover:text-red-600 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"
+                        className="p-1 text-ink-muted hover:text-[var(--status-danger-fg)] rounded-lg hover:bg-[var(--status-danger-bg)]"
                         title="Delete document"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -794,8 +794,8 @@ export default function AdmissionFormPage() {
           {/* Document Upload Sections */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Student Documents */}
-            <div className="rounded-xl border border-primary-100 dark:border-primary-900/40 bg-primary-50/30 dark:bg-primary-900/10 p-4">
-              <p className="text-xs font-semibold text-primary-700 dark:text-primary-400 uppercase tracking-wider mb-2">
+            <div className="rounded-xl border border-subtle bg-primary-soft p-4">
+              <p className="text-xs font-semibold text-primary uppercase tracking-wider mb-2">
                 + Add Student Document
               </p>
               <div className="space-y-1.5">
@@ -804,20 +804,20 @@ export default function AdmissionFormPage() {
                   return (
                     <div
                       key={t.value}
-                      className="flex items-center justify-between py-1.5 border-b border-primary-100/50 dark:border-primary-900/20 last:border-0"
+                      className="flex items-center justify-between py-1.5 border-b border-subtle last:border-0"
                     >
-                      <span className="text-xs text-gray-700 dark:text-gray-300">
+                      <span className="text-xs text-ink-secondary">
                         {t.label}
                       </span>
                       {alreadyUploaded ? (
-                        <span className="text-[11px] text-green-600 font-medium flex items-center gap-1">
+                        <span className="text-[11px] text-[var(--status-success-fg)] font-medium flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" /> Attached
                         </span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => triggerDocUpload(t.value)}
-                          className="flex items-center gap-1 text-xs text-primary-600 hover:text-primary-700 font-medium"
+                          className="flex items-center gap-1 text-xs text-primary hover:text-primary font-medium"
                         >
                           <Upload className="w-3 h-3" /> Upload
                         </button>
@@ -829,8 +829,8 @@ export default function AdmissionFormPage() {
             </div>
 
             {/* Parent Documents */}
-            <div className="rounded-xl border border-purple-100 dark:border-purple-900/40 bg-purple-50/30 dark:bg-purple-900/10 p-4">
-              <p className="text-xs font-semibold text-purple-700 dark:text-purple-400 uppercase tracking-wider mb-2">
+            <div className="rounded-xl border border-subtle bg-primary-soft p-4">
+              <p className="text-xs font-semibold text-primary uppercase tracking-wider mb-2">
                 + Add Parent Document
               </p>
               <div className="space-y-1.5">
@@ -839,20 +839,20 @@ export default function AdmissionFormPage() {
                   return (
                     <div
                       key={t.value}
-                      className="flex items-center justify-between py-1.5 border-b border-purple-100/50 dark:border-purple-900/20 last:border-0"
+                      className="flex items-center justify-between py-1.5 border-b border-subtle last:border-0"
                     >
-                      <span className="text-xs text-gray-700 dark:text-gray-300">
+                      <span className="text-xs text-ink-secondary">
                         {t.label}
                       </span>
                       {alreadyUploaded ? (
-                        <span className="text-[11px] text-green-600 font-medium flex items-center gap-1">
+                        <span className="text-[11px] text-[var(--status-success-fg)] font-medium flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" /> Attached
                         </span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => triggerDocUpload(t.value)}
-                          className="flex items-center gap-1 text-xs text-purple-600 hover:text-purple-700 font-medium"
+                          className="flex items-center gap-1 text-xs text-primary hover:text-primary font-medium"
                         >
                           <Upload className="w-3 h-3" /> Upload
                         </button>
@@ -865,14 +865,14 @@ export default function AdmissionFormPage() {
           </div>
 
           {/* Other Document */}
-          <div className="mt-4 flex items-center justify-between p-3 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/20">
-            <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
+          <div className="mt-4 flex items-center justify-between p-3 rounded-xl border border-dashed border-subtle bg-surface-muted">
+            <span className="text-xs font-medium text-ink-secondary">
               Other Custom Document (Certificate, Medical Report, etc.)
             </span>
             <button
               type="button"
               onClick={() => triggerDocUpload('OTHER')}
-              className="flex items-center gap-1 text-xs text-primary-600 hover:text-primary-700 font-medium"
+              className="flex items-center gap-1 text-xs text-primary hover:text-primary font-medium"
             >
               <Plus className="w-3.5 h-3.5" /> Upload Other
             </button>
@@ -881,11 +881,11 @@ export default function AdmissionFormPage() {
           {/* Other Document Name Modal */}
           {showOtherNameModal && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-6 w-full max-w-sm mx-4 border border-gray-200 dark:border-gray-700">
-                <h4 className="text-base font-semibold text-gray-900 dark:text-white mb-1 flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-primary-600" /> Document Name
+              <div className="bg-surface rounded-2xl shadow-2xl p-6 w-full max-w-sm mx-4 border border-subtle">
+                <h4 className="text-base font-semibold text-ink mb-1 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-primary" /> Document Name
                 </h4>
-                <p className="text-xs text-gray-500 mb-4">
+                <p className="text-xs text-ink-muted mb-4">
                   Enter a name for this custom document (e.g. Migration Certificate)
                 </p>
                 <input
@@ -904,7 +904,7 @@ export default function AdmissionFormPage() {
                   <button
                     type="button"
                     onClick={() => setShowOtherNameModal(false)}
-                    className="px-4 py-2 text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors"
+                    className="px-4 py-2 text-sm font-medium text-ink-secondary hover:bg-surface-hover rounded-xl transition-colors"
                   >
                     Cancel
                   </button>
@@ -912,7 +912,7 @@ export default function AdmissionFormPage() {
                     type="button"
                     onClick={confirmOtherDocName}
                     disabled={!pendingOtherName.trim()}
-                    className="px-4 py-2 text-sm font-medium bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="px-4 py-2 text-sm font-medium bg-primary text-white rounded-xl hover:bg-primary-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     Continue & Choose File
                   </button>
@@ -923,22 +923,22 @@ export default function AdmissionFormPage() {
         </div>
 
         {/* ── 6. Admission Fee & Payment (Last Section) ────────────────────── */}
-        <div className="card p-6 border-2 border-emerald-100 dark:border-emerald-950/40 bg-gradient-to-br from-emerald-50/20 via-transparent to-transparent">
+        <div className="card p-6 border-2 border-subtle bg-surface">
           <div className="flex items-center gap-3 mb-4">
-            <div className="p-2.5 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
+            <div className="p-2.5 rounded-xl pastel-mint">
               <Wallet className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+              <h3 className="text-base font-semibold text-ink">
                 Admission Fee & Payment
               </h3>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-ink-muted">
                 Collect fee or record initial payment during admission (leave blank if no payment received now)
               </p>
             </div>
           </div>
 
-          <div className="space-y-4 pt-3 border-t border-emerald-100 dark:border-emerald-950/40">
+          <div className="space-y-4 pt-3 border-t border-subtle">
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               <Select
                 label="Fee Category"
@@ -997,26 +997,26 @@ export default function AdmissionFormPage() {
 
             {/* Live fee summary badge */}
             {(Number(feeForm.paidAmount || 0) > 0 || Number(feeForm.totalAmount || 0) > 0) && (
-              <div className="rounded-xl bg-white dark:bg-gray-800/80 p-4 border border-emerald-200/70 dark:border-emerald-900/50 flex flex-wrap items-center justify-between gap-4 text-sm shadow-sm">
+              <div className="rounded-xl bg-surface p-4 border border-subtle flex flex-wrap items-center justify-between gap-4 text-sm shadow-sm">
                 <div>
-                  <span className="text-xs text-gray-500 block">Total Fee:</span>
-                  <strong className="text-base text-gray-900 dark:text-white">
+                  <span className="text-xs text-ink-muted block">Total Fee:</span>
+                  <strong className="text-base text-ink">
                     ₹{Number(feeForm.totalAmount || feeForm.paidAmount || 0).toLocaleString()}
                   </strong>
                 </div>
                 <div>
-                  <span className="text-xs text-gray-500 block">Paid Now:</span>
-                  <strong className="text-base text-emerald-600 dark:text-emerald-400">
+                  <span className="text-xs text-ink-muted block">Paid Now:</span>
+                  <strong className="text-base text-[var(--status-success-fg)]">
                     ₹{Number(feeForm.paidAmount || 0).toLocaleString()}
                   </strong>
                 </div>
                 <div>
-                  <span className="text-xs text-gray-500 block">Remaining Due:</span>
+                  <span className="text-xs text-ink-muted block">Remaining Due:</span>
                   <strong
                     className={`text-base ${
                       Number(feeForm.totalAmount || 0) - Number(feeForm.paidAmount || 0) > 0
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-gray-900 dark:text-white'
+                        ? 'text-[var(--status-warning-fg)]'
+                        : 'text-ink'
                     }`}
                   >
                     ₹{Math.max(
@@ -1031,7 +1031,7 @@ export default function AdmissionFormPage() {
         </div>
 
         {/* ── Action Buttons ─────────────────────────────────────────────── */}
-        <div className="flex justify-end gap-3 pt-4 border-t border-gray-100 dark:border-gray-800">
+        <div className="flex justify-end gap-3 pt-4 border-t border-subtle">
           <Button
             variant="secondary"
             type="button"

@@ -142,29 +142,29 @@ export default function LoginPage() {
       </div>
 
       {/* Right side login form */}
-      <div className="flex-1 flex items-center justify-center p-8 bg-gray-50 dark:bg-gray-950">
+      <div className="flex-1 flex items-center justify-center p-8 bg-canvas text-ink">
         <div className="w-full max-w-md">
           <div className="lg:hidden flex items-center gap-3 mb-8">
-            <div className="w-12 h-12 rounded-xl bg-primary-600 flex items-center justify-center">
+            <div className="w-12 h-12 rounded-xl bg-primary flex items-center justify-center shadow-primary">
               <School className="w-7 h-7 text-white" />
             </div>
             <div>
-              <h1 className="font-bold text-lg">School Management</h1>
-              <p className="text-sm text-gray-500">Sign in to continue</p>
+              <h1 className="font-bold text-lg text-ink">School Management</h1>
+              <p className="text-sm text-ink-muted">Sign in to continue</p>
             </div>
           </div>
 
-          <div className="card p-8 shadow-xl">
+          <div className="card p-8 shadow-modal">
             {/* Tab switch between School Staff & Creator */}
-            <div className="flex rounded-xl bg-gray-100 dark:bg-gray-800 p-1 mb-6">
+            <div className="flex rounded-xl bg-surface-muted p-1 mb-6 border border-subtle">
               <button
                 type="button"
                 onClick={() => handleTabSwitch("school")}
                 className={cn(
                   "flex-1 py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-all",
                   activeTab === "school"
-                    ? "bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm"
-                    : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                    ? "bg-surface text-primary shadow-sm"
+                    : "text-ink-muted hover:text-ink"
                 )}
               >
                 <School className="w-3.5 h-3.5" />
@@ -177,7 +177,7 @@ export default function LoginPage() {
                   "flex-1 py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-all",
                   activeTab === "creator"
                     ? "bg-amber-500 text-slate-950 font-bold shadow-sm"
-                    : "text-gray-500 hover:text-amber-500"
+                    : "text-ink-muted hover:text-amber-500"
                 )}
               >
                 <Crown className="w-3.5 h-3.5" />
@@ -186,10 +186,10 @@ export default function LoginPage() {
             </div>
 
             <div className="mb-6">
-              <h2 className="text-2xl font-bold">
+              <h2 className="text-2xl font-bold text-ink">
                 {activeTab === "creator" ? "Creator Console Sign In" : "Welcome back"}
               </h2>
-              <p className="text-gray-500 text-sm mt-1">
+              <p className="text-ink-muted text-sm mt-1">
                 {activeTab === "creator"
                   ? "Logs in directly without school code with root privileges"
                   : "Enter your credentials to access your school"}
@@ -224,7 +224,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-[34px] text-gray-400 hover:text-gray-600"
+                  className="absolute right-3 top-[34px] text-ink-muted hover:text-ink"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -236,7 +236,7 @@ export default function LoginPage() {
                 className={cn(
                   "w-full mt-2",
                   activeTab === "creator" &&
-                    "bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold border-none shadow-lg shadow-amber-500/20"
+                  "bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold border-none shadow-lg shadow-amber-500/20"
                 )}
               >
                 {activeTab === "creator" ? "Enter Creator Console" : "Sign In to School"}
@@ -244,8 +244,8 @@ export default function LoginPage() {
             </form>
 
             {/* Demo Credentials Box */}
-            <div className="mt-6 p-4 bg-gray-50 dark:bg-gray-800/80 rounded-xl border border-gray-100 dark:border-gray-800">
-              <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2">
+            <div className="mt-6 p-4 bg-surface-muted rounded-xl border border-subtle">
+              <p className="text-xs font-semibold text-ink-muted mb-2">
                 {activeTab === "creator" ? "Creator Credentials:" : "School Staff Credentials:"}
               </p>
               {activeTab === "creator" ? (

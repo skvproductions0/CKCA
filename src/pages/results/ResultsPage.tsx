@@ -181,7 +181,7 @@ export default function ResultsPage() {
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-800">
+              <thead className="table-head">
                 <tr>
                   <th className="text-left p-4 w-16">Roll</th>
                   <th className="text-left p-4">Student Name</th>
@@ -192,7 +192,7 @@ export default function ResultsPage() {
               </thead>
               <tbody>
                 {records.map(r => (
-                  <tr key={r.student.id} className="border-t border-gray-100 dark:border-gray-800">
+                  <tr key={r.student.id} className="border-t border-subtle">
                     <td className="p-4">{r.student.rollNumber}</td>
                     <td className="p-4 font-medium">{r.student.name}</td>
                     <td className="p-4">
@@ -205,7 +205,7 @@ export default function ResultsPage() {
                         className="w-24"
                       />
                     </td>
-                    <td className="p-4 text-gray-500">{r.maxMarks}</td>
+                    <td className="p-4 text-ink-muted">{r.maxMarks}</td>
                     <td className="p-4 text-right">
                       <Button
                         size="sm"
@@ -230,11 +230,11 @@ export default function ResultsPage() {
         {loadingRankings ? (
           <LoadingSpinner />
         ) : rankings.length === 0 ? (
-          <p className="text-sm text-gray-500 py-6 text-center">No results recorded yet for this exam (or ranking is disabled in settings).</p>
+          <p className="text-sm text-ink-muted py-6 text-center">No results recorded yet for this exam (or ranking is disabled in settings).</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-800">
+              <thead className="table-head">
                 <tr>
                   <th className="text-left p-3">Rank</th>
                   <th className="text-left p-3">Student</th>
@@ -245,7 +245,7 @@ export default function ResultsPage() {
               </thead>
               <tbody>
                 {rankings.map((row) => (
-                  <tr key={row.student.id} className="border-t border-gray-100 dark:border-gray-800">
+                  <tr key={row.student.id} className="border-t border-subtle">
                     <td className="p-3 font-bold"><Badge variant={row.rank <= 3 ? 'success' : 'info'}>#{row.rank}</Badge></td>
                     <td className="p-3 font-medium">{row.student.name}</td>
                     <td className="p-3 text-right">{row.totalObtained}/{row.totalMax}</td>

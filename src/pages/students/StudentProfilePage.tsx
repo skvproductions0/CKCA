@@ -36,25 +36,25 @@ function ProfileMenu({ onEdit, onDelete }: { onEdit: () => void; onDelete: () =>
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen(v => !v)}
-        className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors border border-gray-200 dark:border-gray-700"
+        className="p-2 rounded-xl hover:bg-surface-hover transition-colors border border-subtle"
         title="More options"
       >
-        <MoreVertical className="w-4 h-4 text-gray-500" />
+        <MoreVertical className="w-4 h-4 text-ink-muted" />
       </button>
 
       {open && (
-        <div className="absolute right-0 top-11 z-30 w-44 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl py-1">
+        <div className="absolute right-0 top-11 z-30 w-44 bg-surface border border-subtle rounded-xl shadow-xl py-1">
           <button
             onClick={() => { setOpen(false); onEdit(); }}
-            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm text-ink-secondary hover:bg-surface-hover transition-colors"
           >
-            <Edit className="w-3.5 h-3.5 text-blue-500" />
+            <Edit className="w-3.5 h-3.5 text-primary" />
             Edit Student
           </button>
-          <div className="h-px bg-gray-100 dark:bg-gray-700 mx-2 my-0.5" />
+          <div className="h-px bg-surface-muted mx-2 my-0.5" />
           <button
             onClick={() => { setOpen(false); onDelete(); }}
-            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
             Delete Student
@@ -286,8 +286,8 @@ export default function StudentProfilePage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* ── Left sidebar: photo card ── */}
-        <div className="card p-6 text-center">
-          <div className="w-28 h-28 mx-auto rounded-full overflow-hidden bg-primary-100 dark:bg-primary-900 flex items-center justify-center mb-4 ring-4 ring-primary-100 dark:ring-primary-900/50">
+        <div className="card p-5 text-center">
+          <div className="w-28 h-28 mx-auto rounded-full overflow-hidden pastel-purple flex items-center justify-center mb-4 ring-4 ring-[var(--color-primary-ring)]">
             {photoUrl ? (
               <img
                 src={getLocalFileUrl(photoUrl)}
@@ -298,11 +298,11 @@ export default function StudentProfilePage() {
                 }}
               />
             ) : (
-              <User className="w-14 h-14 text-primary-600" />
+              <User className="w-14 h-14 text-primary" />
             )}
           </div>
-          <h2 className="font-bold text-lg">{studentName}</h2>
-          <p className="text-sm text-gray-500">{s.admissionNumber as string}</p>
+          <h2 className="font-semibold text-lg">{studentName}</h2>
+          <p className="text-sm text-ink-muted">{s.admissionNumber as string}</p>
           <div className="mt-3 flex justify-center gap-2 flex-wrap">
             <Badge variant="info">Class {cls?.name}-{sec?.name}</Badge>
             <Badge variant="gray">Roll {s.rollNumber as string}</Badge>
@@ -314,19 +314,19 @@ export default function StudentProfilePage() {
         </div>
 
         <div className="lg:col-span-3">
-          <div className="flex gap-1 mb-4 overflow-x-auto border-b border-gray-200 dark:border-gray-700">
+          <div className="flex gap-1 mb-4 overflow-x-auto border-b border-subtle">
             {tabs.map(tab => (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${activeTab === tab.id ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${activeTab === tab.id ? 'border-[var(--color-primary)] text-primary' : 'border-transparent text-ink-muted hover:text-ink-secondary'}`}
               >
                 <tab.icon className="w-4 h-4" />{tab.label}
               </button>
             ))}
           </div>
 
-          <div className="card p-6">
+          <div className="card p-5">
             {activeTab === 'overview' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {([
@@ -342,7 +342,7 @@ export default function StudentProfilePage() {
                   ['Previous School', s.previousSchool], ['Emergency Contact', s.emergencyContact],
                 ] as [string, string | undefined][]).map(([label, value]) => (
                   <div key={label}>
-                    <p className="text-xs text-gray-500">{label}</p>
+                    <p className="text-xs text-ink-muted">{label}</p>
                     <p className={`text-sm font-medium ${label === 'Aadhaar Number' && value ? 'font-mono tracking-widest' : ''}`}>{value || '-'}</p>
                   </div>
                 ))}
@@ -352,7 +352,7 @@ export default function StudentProfilePage() {
             {activeTab === 'fees' && (
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                  <h4 className="font-semibold text-gray-900 dark:text-white">Fee Status & Receipts</h4>
+                  <h4 className="font-semibold text-ink">Fee Status & Receipts</h4>
                   <div className="flex items-center gap-2">
                     <Button
                       size="sm"
@@ -373,55 +373,55 @@ export default function StudentProfilePage() {
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
-                  <div className="card p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-900/40">
-                    <p className="text-xs text-gray-500 font-medium">Base Fee</p>
-                    <p className="text-lg font-bold text-gray-900 dark:text-white mt-1">
+                  <div className="card p-4 pastel-sky border border-subtle">
+                    <p className="text-xs text-ink-muted font-medium">Base Fee</p>
+                    <p className="text-lg font-bold text-ink mt-1">
                       {formatCurrency(totalPaise)}
                     </p>
                   </div>
-                  <div className="card p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-900/40">
-                    <p className="text-xs text-gray-500 font-medium">Previous Due</p>
-                    <p className="text-lg font-bold text-amber-700 dark:text-amber-400 mt-1">
+                  <div className="card p-4 pastel-peach border border-subtle">
+                    <p className="text-xs text-ink-muted font-medium">Previous Due</p>
+                    <p className="text-lg font-bold text-[var(--status-warning-fg)] mt-1">
                       {formatCurrency(previousDuePaise)}
                     </p>
                   </div>
-                  <div className="card p-4 bg-purple-50 dark:bg-purple-900/20 border border-purple-100 dark:border-purple-900/40">
-                    <p className="text-xs text-gray-500 font-medium">Discount</p>
-                    <p className="text-lg font-bold text-purple-700 dark:text-purple-400 mt-1">
+                  <div className="card p-4 pastel-purple border border-subtle">
+                    <p className="text-xs text-ink-muted font-medium">Discount</p>
+                    <p className="text-lg font-bold text-primary mt-1">
                       -{formatCurrency(discountPaise)}
                     </p>
                   </div>
-                  <div className="card p-4 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-900/40">
-                    <p className="text-xs text-gray-500 font-medium">Total Paid</p>
-                    <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                  <div className="card p-4 pastel-mint border border-subtle">
+                    <p className="text-xs text-ink-muted font-medium">Total Paid</p>
+                    <p className="text-lg font-bold text-[var(--status-success-fg)] mt-1">
                       {formatCurrency(paidPaise)}
                     </p>
                   </div>
-                  <div className="card p-4 bg-orange-50 dark:bg-orange-900/20 border border-orange-100 dark:border-orange-900/40">
-                    <p className="text-xs text-gray-500 font-medium">Pending Due</p>
-                    <p className="text-lg font-bold text-orange-600 dark:text-orange-400 mt-1">
+                  <div className="card p-4 pastel-peach border border-subtle">
+                    <p className="text-xs text-ink-muted font-medium">Pending Due</p>
+                    <p className="text-lg font-bold text-[var(--pastel-peach-fg)] mt-1">
                       {formatCurrency(pendingDuePaise)}
                     </p>
                   </div>
                 </div>
 
-                <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-3 mb-6 overflow-hidden">
+                <div className="w-full bg-surface-muted rounded-full h-3 mb-6 overflow-hidden">
                   <div
-                    className="bg-emerald-500 h-3 rounded-full transition-all duration-500"
+                    className="bg-[var(--color-accent-mint)] h-3 rounded-full transition-all duration-500"
                     style={{
                       width: `${netPayablePaise > 0 ? Math.min(100, (paidPaise / netPayablePaise) * 100) : 0}%`,
                     }}
                   />
                 </div>
 
-                <h4 className="font-semibold text-gray-900 dark:text-white mb-3">
+                <h4 className="font-semibold text-ink mb-3">
                   Payment History & Receipts ({payments.length})
                 </h4>
 
                 {payments.length === 0 ? (
-                  <div className="p-8 text-center bg-gray-50 dark:bg-gray-800/40 rounded-xl border border-dashed border-gray-200 dark:border-gray-700">
-                    <CreditCard className="w-8 h-8 text-gray-400 mx-auto mb-2" />
-                    <p className="text-sm font-medium text-gray-600 dark:text-gray-400">No payment receipts recorded yet</p>
+                  <div className="p-8 text-center bg-surface-muted rounded-xl border border-dashed border-subtle">
+                    <CreditCard className="w-8 h-8 text-ink-muted mx-auto mb-2" />
+                    <p className="text-sm font-medium text-ink-secondary">No payment receipts recorded yet</p>
                     <Button
                       size="sm"
                       variant="secondary"
@@ -438,30 +438,30 @@ export default function StudentProfilePage() {
                       return (
                         <div
                           key={i}
-                          className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/40 gap-3"
+                          className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border border-subtle bg-surface-muted gap-3"
                         >
                           <div>
                             <div className="flex items-center gap-2">
-                              <span className="font-mono font-bold text-sm text-gray-900 dark:text-white">
+                              <span className="font-mono font-bold text-sm text-ink">
                                 {p.receiptNumber as string}
                               </span>
                               <Badge variant={p.status === 'COMPLETED' ? 'success' : 'danger'}>
                                 {(p.status as string) || 'COMPLETED'}
                               </Badge>
                               {catName && (
-                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300 font-medium">
+                                <span className="text-[10px] px-2 py-0.5 rounded-full pastel-purple font-medium">
                                   {catName}
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-gray-500 mt-1">
+                            <p className="text-xs text-ink-muted mt-1">
                               {formatDate(p.paymentDate as string)} • Method: {p.paymentMethod as string}
                               {p.remarks ? ` • Note: ${p.remarks}` : ''}
                             </p>
                           </div>
 
                           <div className="flex items-center gap-3 self-end sm:self-center">
-                            <span className="font-bold text-emerald-600 dark:text-emerald-400 text-base">
+                            <span className="font-bold text-[var(--status-success-fg)] text-base">
                               {formatCurrency(p.amountPaise as number)}
                             </span>
                             <Button
@@ -483,15 +483,15 @@ export default function StudentProfilePage() {
 
             {activeTab === 'attendance' && attendance && (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div className="text-center p-4 card"><p className="text-2xl font-bold">{attendance.workingDays}</p><p className="text-xs text-gray-500">Working Days</p></div>
-                <div className="text-center p-4 card"><p className="text-2xl font-bold text-green-600">{attendance.present}</p><p className="text-xs text-gray-500">Present</p></div>
-                <div className="text-center p-4 card"><p className="text-2xl font-bold text-red-600">{attendance.absent}</p><p className="text-xs text-gray-500">Absent</p></div>
-                <div className="text-center p-4 card"><p className="text-2xl font-bold text-primary-600">{attendance.percentage}%</p><p className="text-xs text-gray-500">Attendance</p></div>
+                <div className="text-center p-4 card"><p className="text-2xl font-bold">{attendance.workingDays}</p><p className="text-xs text-ink-muted">Working Days</p></div>
+                <div className="text-center p-4 card"><p className="text-2xl font-bold text-[var(--status-success-fg)]">{attendance.present}</p><p className="text-xs text-ink-muted">Present</p></div>
+                <div className="text-center p-4 card"><p className="text-2xl font-bold text-[var(--status-danger-fg)]">{attendance.absent}</p><p className="text-xs text-ink-muted">Absent</p></div>
+                <div className="text-center p-4 card"><p className="text-2xl font-bold text-primary">{attendance.percentage}%</p><p className="text-xs text-ink-muted">Attendance</p></div>
               </div>
             )}
 
             {activeTab === 'results' && (
-              results.length === 0 ? <p className="text-sm text-gray-500">No results recorded</p> : (
+              results.length === 0 ? <p className="text-sm text-ink-muted">No results recorded</p> : (
                 <div className="space-y-4">
                   <div className="flex flex-wrap gap-2">
                     {Array.from(
@@ -518,7 +518,7 @@ export default function StudentProfilePage() {
                         const exam = r.exam as { name: string };
                         const subject = r.subject as { name: string };
                         return (
-                          <tr key={i} className="border-b border-gray-100 dark:border-gray-800">
+                          <tr key={i} className="border-b border-subtle">
                             <td className="p-2">{exam?.name}</td>
                             <td className="p-2">{subject?.name}</td>
                             <td className="p-2 text-right">{r.marksObtained as number}/{r.maxMarks as number}</td>
@@ -535,9 +535,9 @@ export default function StudentProfilePage() {
             {activeTab === 'documents' && (
               documents.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 text-center">
-                  <FolderOpen className="w-12 h-12 text-gray-300 dark:text-gray-600 mb-3" />
-                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400">No documents uploaded</p>
-                  <p className="text-xs text-gray-400 mt-1">Documents will appear here once uploaded from the edit page.</p>
+                  <FolderOpen className="w-12 h-12 text-ink-muted mb-3" />
+                  <p className="text-sm font-medium text-ink-muted">No documents uploaded</p>
+                  <p className="text-xs text-ink-muted mt-1">Documents will appear here once uploaded from the edit page.</p>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -556,19 +556,19 @@ export default function StudentProfilePage() {
                     };
                     const docLabel = DOC_LABELS[docType] || docType;
                     return (
-                      <div key={i} className="flex items-center justify-between p-3 rounded-lg border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40">
+                      <div key={i} className="flex items-center justify-between p-3 rounded-lg border border-subtle bg-surface-muted">
                         <div className="flex items-center gap-3">
-                          <FileText className="w-5 h-5 text-primary-600 flex-shrink-0" />
+                          <FileText className="w-5 h-5 text-primary flex-shrink-0" />
                           <div>
                             <p className="text-sm font-medium">{d.name as string}</p>
-                            <p className="text-xs text-gray-500">{docLabel}</p>
+                            <p className="text-xs text-ink-muted">{docLabel}</p>
                           </div>
                         </div>
                         {docPath && (
                           <button
                             type="button"
                             onClick={() => setPreviewDoc({ name: d.name as string, type: docLabel, filePath: docPath })}
-                            className="text-xs text-primary-600 hover:text-primary-700 font-medium underline flex items-center gap-1.5 cursor-pointer bg-primary-50 dark:bg-primary-900/30 px-3 py-1.5 rounded-lg hover:bg-primary-100 transition-colors"
+                            className="text-xs text-primary hover:text-primary font-medium underline flex items-center gap-1.5 cursor-pointer bg-primary-soft px-3 py-1.5 rounded-lg hover:bg-surface-hover transition-colors"
                           >
                             <Eye className="w-3.5 h-3.5" /> View Document
                           </button>
@@ -583,21 +583,21 @@ export default function StudentProfilePage() {
 
             {activeTab === 'activity' && (
               activityLogs.length === 0 ? (
-                <p className="text-sm text-gray-500">No activity recorded for this student yet.</p>
+                <p className="text-sm text-ink-muted">No activity recorded for this student yet.</p>
               ) : (
                 <div className="space-y-3">
                   {activityLogs.map((log, i) => {
                     const actor = log.user as { fullName?: string; username?: string } | undefined;
                     return (
-                      <div key={(log.id as string) || i} className="flex items-start justify-between gap-4 p-3 rounded-lg border border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/40 text-sm">
+                      <div key={(log.id as string) || i} className="flex items-start justify-between gap-4 p-3 rounded-lg border border-subtle bg-surface-muted text-sm">
                         <div>
                           <div className="flex items-center gap-2">
                             <Badge variant="info">{log.action as string}</Badge>
-                            {actor?.fullName && <span className="text-xs text-gray-500">by {actor.fullName}</span>}
+                            {actor?.fullName && <span className="text-xs text-ink-muted">by {actor.fullName}</span>}
                           </div>
-                          {Boolean(log.details) && <p className="text-gray-700 dark:text-gray-300 mt-1">{String(log.details)}</p>}
+                          {Boolean(log.details) && <p className="text-ink-secondary mt-1">{String(log.details)}</p>}
                         </div>
-                        <span className="text-xs text-gray-400 whitespace-nowrap">
+                        <span className="text-xs text-ink-muted whitespace-nowrap">
                           {formatDateTime(log.createdAt as string)}
                         </span>
                       </div>
@@ -619,14 +619,14 @@ export default function StudentProfilePage() {
       >
         {previewDoc && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between text-xs text-gray-500 pb-2 border-b border-gray-100 dark:border-gray-800">
-              <span>Document Type: <strong className="text-gray-700 dark:text-gray-300 font-semibold">{previewDoc.type}</strong></span>
+            <div className="flex items-center justify-between text-xs text-ink-muted pb-2 border-b border-subtle">
+              <span>Document Type: <strong className="text-ink-secondary font-semibold">{previewDoc.type}</strong></span>
               <div className="flex items-center gap-3">
                 {previewDoc.filePath && !previewDoc.filePath.startsWith('data:') && (
                   <button
                     type="button"
                     onClick={() => handleOpenInSystem(previewDoc.filePath)}
-                    className="text-primary-600 hover:underline font-medium flex items-center gap-1 text-xs cursor-pointer bg-primary-50 dark:bg-primary-900/30 px-2.5 py-1 rounded-md"
+                    className="text-primary hover:underline font-medium flex items-center gap-1 text-xs cursor-pointer bg-primary-soft px-2.5 py-1 rounded-md"
                   >
                     <ExternalLink className="w-3.5 h-3.5" /> Open in Default App
                   </button>
@@ -635,7 +635,7 @@ export default function StudentProfilePage() {
                   <a
                     href={docDataUrl}
                     download={previewDoc.name}
-                    className="text-primary-600 hover:underline font-medium flex items-center gap-1 text-xs"
+                    className="text-primary hover:underline font-medium flex items-center gap-1 text-xs"
                   >
                     <Download className="w-3.5 h-3.5" /> Download
                   </a>
@@ -643,7 +643,7 @@ export default function StudentProfilePage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-center min-h-[350px] max-h-[75vh] bg-gray-50 dark:bg-gray-800/40 rounded-xl p-2 overflow-auto border border-gray-100 dark:border-gray-800">
+            <div className="flex items-center justify-center min-h-[350px] max-h-[75vh] bg-surface-muted rounded-xl p-2 overflow-auto border border-subtle">
               {loadingDoc ? (
                 <div className="flex flex-col items-center justify-center p-12">
                   <LoadingSpinner message="Loading document..." />
@@ -658,18 +658,18 @@ export default function StudentProfilePage() {
                 <embed
                   src={docDataUrl}
                   type="application/pdf"
-                  className="w-full h-[70vh] rounded-lg border border-gray-200 dark:border-gray-700 bg-white"
+                  className="w-full h-[70vh] rounded-lg border border-subtle bg-surface"
                 />
               ) : (
                 <div className="text-center p-8">
-                  <FileText className="w-16 h-16 text-primary-500 mx-auto mb-3" />
-                  <p className="font-semibold text-base text-gray-800 dark:text-gray-200">{previewDoc.name}</p>
-                  <p className="text-xs text-gray-500 mt-1">This document is ready to download.</p>
+                  <FileText className="w-16 h-16 text-primary mx-auto mb-3" />
+                  <p className="font-semibold text-base text-ink">{previewDoc.name}</p>
+                  <p className="text-xs text-ink-muted mt-1">This document is ready to download.</p>
                   {docDataUrl && (
                     <a
                       href={docDataUrl}
                       download={previewDoc.name}
-                      className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors"
+                      className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-hover transition-colors"
                     >
                       <Download className="w-4 h-4" /> Download Document
                     </a>
@@ -710,7 +710,7 @@ export default function StudentProfilePage() {
             value={feeEditForm.discount}
             onChange={(e) => setFeeEditForm((prev) => ({ ...prev, discount: e.target.value }))}
           />
-          <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-subtle">
             <Button variant="secondary" onClick={() => setShowFeeEdit(false)}>
               Cancel
             </Button>
@@ -736,14 +736,14 @@ export default function StudentProfilePage() {
         confirmText={permanentDeleteMode ? 'Delete All Data Permanently' : 'Move to Recycle Bin'}
         loading={deleting}
       >
-        <label className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/40 text-xs cursor-pointer">
+        <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[var(--status-danger-bg)] border border-subtle text-xs cursor-pointer">
           <input
             type="checkbox"
             checked={permanentDeleteMode}
             onChange={(e) => setPermanentDeleteMode(e.target.checked)}
-            className="mt-0.5 rounded border-gray-300 text-red-600 focus:ring-red-500"
+            className="mt-0.5 rounded border-subtle text-[var(--status-danger-fg)] focus:ring-[var(--status-danger-fg)]"
           />
-          <span className="text-red-800 dark:text-red-300">
+          <span className="text-[var(--status-danger-fg)]">
             <strong>Permanently delete all linked data</strong> (fees, payments, attendance, results, admissions, documents). Uncheck to move to Recycle Bin instead.
           </span>
         </label>

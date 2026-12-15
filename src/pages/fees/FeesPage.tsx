@@ -221,32 +221,32 @@ export default function FeesPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <StatCard title="Fee Structures" value={structures.length} icon={<CreditCard className="w-6 h-6" />} />
-        <StatCard title="Students with Pending" value={pendingReport.length} icon={<AlertTriangle className="w-6 h-6" />} color="bg-orange-50 text-orange-600" />
-        <StatCard title="Total Pending" value={formatCurrency(totalPending)} icon={<TrendingUp className="w-6 h-6" />} color="bg-red-50 text-red-600" />
+        <StatCard title="Students with Pending" value={pendingReport.length} icon={<AlertTriangle className="w-6 h-6" />} color="pastel-peach text-[var(--pastel-peach-fg)]" />
+        <StatCard title="Total Pending" value={formatCurrency(totalPending)} icon={<TrendingUp className="w-6 h-6" />} color="bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]" />
       </div>
 
       <div className="card p-5">
         <h3 className="font-semibold mb-4 flex items-center gap-2"><BarChart3 className="w-5 h-5" /> Fee Structures</h3>
         {structures.length === 0 ? (
-          <p className="text-sm text-gray-500">No fee structures defined for this academic year. Click &ldquo;Create Fee Structure&rdquo; to add one.</p>
+          <p className="text-sm text-ink-muted">No fee structures defined for this academic year. Click &ldquo;Create Fee Structure&rdquo; to add one.</p>
         ) : (
           <div className="space-y-3">
             {structures.map(s => {
               const cls = s.class as { name: string } | undefined;
               const items = s.items as { feeCategory: { name: string }; amountPaise: number }[];
               return (
-                <div key={s.id as string} className="p-4 bg-gray-50 dark:bg-gray-800 rounded-lg border border-gray-100 dark:border-gray-700">
+                <div key={s.id as string} className="p-4 bg-surface-muted rounded-lg border border-subtle">
                   <div className="flex justify-between items-center mb-2 gap-2">
                     <div>
                       <h4 className="font-medium">{s.name as string}</h4>
-                      {cls && <p className="text-xs text-gray-500">Class {cls.name}</p>}
+                      {cls && <p className="text-xs text-ink-muted">Class {cls.name}</p>}
                     </div>
                     <div className="flex items-center gap-3">
                       <span className="font-bold">{formatCurrency(s.totalPaise as number)}</span>
                       <button
                         type="button"
                         onClick={() => openEditStructModal(s)}
-                        className="p-1.5 rounded-lg text-gray-500 hover:text-primary-600 hover:bg-gray-200 dark:hover:bg-gray-700"
+                        className="p-1.5 rounded-lg text-ink-muted hover:text-primary hover:bg-surface-hover"
                         title="Edit Fee Structure"
                       >
                         <Edit className="w-4 h-4" />
@@ -254,7 +254,7 @@ export default function FeesPage() {
                       <button
                         type="button"
                         onClick={() => setDeleteStructId(s.id as string)}
-                        className="p-1.5 rounded-lg text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
+                        className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)]"
                         title="Delete Fee Structure"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -264,7 +264,7 @@ export default function FeesPage() {
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                     {items?.map((item, i) => (
                       <div key={i} className="text-xs">
-                        <span className="text-gray-500">{item.feeCategory?.name}: </span>
+                        <span className="text-ink-muted">{item.feeCategory?.name}: </span>
                         <span className="font-medium">{formatCurrency(item.amountPaise)}</span>
                       </div>
                     ))}
@@ -279,11 +279,11 @@ export default function FeesPage() {
       <div className="card overflow-hidden">
         <div className="p-5 border-b"><h3 className="font-semibold">Pending Fees</h3></div>
         {pendingReport.length === 0 ? (
-          <p className="p-5 text-sm text-gray-500">All fees are paid!</p>
+          <p className="p-5 text-sm text-ink-muted">All fees are paid!</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-800">
+              <thead className="table-head">
                 <tr>
                   <th className="text-left p-4">Student</th>
                   <th className="text-left p-4">Class</th>
@@ -299,12 +299,12 @@ export default function FeesPage() {
                   const student = p.student as { id: string; name: string; class?: { name: string }; section?: { name: string } };
                   const netPayable = (p.effectiveTotalPaise as number) ?? (p.totalPaise as number);
                   return (
-                    <tr key={student?.id || i} className="border-t border-gray-100 dark:border-gray-800">
+                    <tr key={student?.id || i} className="border-t border-subtle">
                       <td className="p-4 font-medium">
                         <button
                           type="button"
                           onClick={() => student?.id && navigate(`/students/${student.id}?tab=fees`)}
-                          className="hover:text-primary-600 hover:underline text-left"
+                          className="hover:text-primary hover:underline text-left"
                         >
                           {student?.name}
                         </button>
@@ -312,8 +312,8 @@ export default function FeesPage() {
                       <td className="p-4">{student?.class?.name || '-'}</td>
                       <td className="p-4">{student?.section?.name || '-'}</td>
                       <td className="p-4 text-right">{formatCurrency(netPayable)}</td>
-                      <td className="p-4 text-right text-green-600">{formatCurrency(p.paidPaise as number)}</td>
-                      <td className="p-4 text-right text-orange-600 font-semibold">{formatCurrency(p.pendingPaise as number)}</td>
+                      <td className="p-4 text-right text-[var(--status-success-fg)]">{formatCurrency(p.paidPaise as number)}</td>
+                      <td className="p-4 text-right text-[var(--pastel-peach-fg)] font-semibold">{formatCurrency(p.pendingPaise as number)}</td>
                       <td className="p-4 text-right">
                         <div className="flex justify-end gap-1.5">
                           <Button
@@ -375,7 +375,7 @@ export default function FeesPage() {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Fee Components (₹)</label>
+              <label className="text-xs font-semibold text-ink-secondary uppercase tracking-wider">Fee Components (₹)</label>
               <Button
                 type="button"
                 size="sm"
@@ -425,7 +425,7 @@ export default function FeesPage() {
                         items: prev.items.filter((_, i) => i !== idx),
                       }))
                     }
-                    className="p-1.5 text-red-500 hover:bg-red-50 rounded"
+                    className="p-1.5 text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] rounded"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -434,7 +434,7 @@ export default function FeesPage() {
             ))}
           </div>
 
-          <div className="flex justify-between items-center pt-3 border-t border-gray-100 dark:border-gray-800">
+          <div className="flex justify-between items-center pt-3 border-t border-subtle">
             <span className="text-sm font-semibold">
               Total: {formatCurrency(structForm.items.reduce((sum, i) => sum + Math.round((Number(i.amount) || 0) * 100), 0))}
             </span>

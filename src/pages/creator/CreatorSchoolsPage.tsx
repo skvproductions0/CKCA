@@ -23,12 +23,14 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
-import { apiCall, cn } from '../../utils/helpers';
+import { apiCall, cn, getLocalFileUrl } from '../../utils/helpers';
 import { SchoolRecord } from '../../types';
 
 export default function CreatorSchoolsPage() {
   const { enterSchool } = useAuth();
+  const { refreshSettings } = useApp();
   const { success, error: showError } = useToast();
   const navigate = useNavigate();
 
@@ -290,11 +292,12 @@ export default function CreatorSchoolsPage() {
                       >
                         {school.logoPath ? (
                           <img
-                            src={school.logoPath}
+                            key={school.logoPath}
+                            src={getLocalFileUrl(school.logoPath)}
                             alt={school.name}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain bg-white p-0.5"
                             onError={(e) => {
-                              (e.target as HTMLElement).style.display = 'none';
+                              (e.currentTarget as HTMLImageElement).style.display = 'none';
                             }}
                           />
                         ) : (
@@ -462,9 +465,14 @@ export default function CreatorSchoolsPage() {
           isOpen={Boolean(editingSchool)}
           initialData={editingSchool}
           onClose={() => setEditingSchool(null)}
+          onAssetUploaded={() => {
+            loadSchools();
+            refreshSettings();
+          }}
           onSuccess={() => {
             setEditingSchool(null);
             loadSchools();
+            refreshSettings();
           }}
         />
       )}
@@ -577,9 +585,10 @@ interface SchoolFormModalProps {
   initialData?: SchoolRecord | null;
   onClose: () => void;
   onSuccess: () => void;
+  onAssetUploaded?: () => void;
 }
 
-function SchoolFormModal({ isOpen, initialData, onClose, onSuccess }: SchoolFormModalProps) {
+function SchoolFormModal({ isOpen, initialData, onClose, onSuccess, onAssetUploaded }: SchoolFormModalProps) {
   const { success, error: showError } = useToast();
   const isEditing = Boolean(initialData);
 
@@ -651,6 +660,7 @@ function SchoolFormModal({ isOpen, initialData, onClose, onSuccess }: SchoolForm
               );
               success(`Uploaded ${assetType} successfully!`);
               setAssets((prev) => ({ ...prev, [assetType]: res.path }));
+              onAssetUploaded?.();
             } catch (err) {
               showError(err instanceof Error ? err.message : `Failed to upload ${assetType}`);
             }
@@ -991,7 +1001,7 @@ function SchoolFormModal({ isOpen, initialData, onClose, onSuccess }: SchoolForm
                     >
                       <div className="w-14 h-14 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center overflow-hidden">
                         {val ? (
-                          <img src={val} alt={item.label} className="w-full h-full object-contain p-1" />
+                          <img src={getLocalFileUrl(val)} alt={item.label} className="w-full h-full object-contain p-1" />
                         ) : (
                           <Upload className="w-6 h-6 text-slate-600" />
                         )}

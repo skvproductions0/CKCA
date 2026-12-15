@@ -347,15 +347,15 @@ export default function TeacherFormPage() {
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* ── 1. Basic Information & Photo ───────────────────────────────── */}
-        <div className="card p-6">
-          <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-            <User className="w-4 h-4 text-primary-600" /> Basic Information & Photo
+        <div className="card p-5">
+          <h3 className="text-base font-semibold text-ink mb-4 flex items-center gap-2">
+            <User className="w-4 h-4 text-primary" /> Basic Information & Photo
           </h3>
 
           <div className="flex flex-col md:flex-row gap-6 items-start">
             {/* Photo Avatar & Controls */}
-            <div className="flex flex-col items-center gap-3 p-4 bg-gray-50 dark:bg-gray-800/40 rounded-2xl border border-gray-100 dark:border-gray-800 w-full md:w-56 flex-shrink-0 text-center">
-              <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-primary-500/20 shadow-md bg-white dark:bg-gray-700 flex items-center justify-center">
+            <div className="flex flex-col items-center gap-3 p-4 bg-surface-muted rounded-2xl border border-subtle w-full md:w-56 flex-shrink-0 text-center">
+              <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-subtle shadow-md bg-surface-muted flex items-center justify-center">
                 {form.photoPath ? (
                   <img
                     src={getLocalFileUrl(form.photoPath)}
@@ -363,10 +363,10 @@ export default function TeacherFormPage() {
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <User className="w-12 h-12 text-gray-400" />
+                  <User className="w-12 h-12 text-ink-muted" />
                 )}
               </div>
-              <p className="text-xs text-gray-500">Teacher Profile Photo</p>
+              <p className="text-xs text-ink-muted">Teacher Profile Photo</p>
               <div className="flex gap-2">
                 <Button
                   type="button"
@@ -426,8 +426,8 @@ export default function TeacherFormPage() {
 
               {/* Aadhaar Number */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Aadhaar Number <span className="text-gray-400 font-normal">(12 digits)</span>
+                <label className="block text-sm font-medium text-ink-secondary mb-1">
+                  Aadhaar Number <span className="text-ink-muted font-normal">(12 digits)</span>
                 </label>
                 <input
                   type="text"
@@ -441,23 +441,23 @@ export default function TeacherFormPage() {
                   }}
                   className={`input w-full font-mono tracking-widest ${
                     aadhaarDigitsOnly.length > 0 && aadhaarDigitsOnly.length !== 12
-                      ? 'border-red-400 focus:ring-red-400'
+                      ? 'border-[var(--status-danger-fg)] focus:ring-[var(--status-danger-fg)]'
                       : ''
                   }`}
                 />
                 {aadhaarDigitsOnly.length > 0 && aadhaarDigitsOnly.length !== 12 && (
-                  <p className="text-xs text-red-500 mt-1">
+                  <p className="text-xs text-[var(--status-danger-fg)] mt-1">
                     Aadhaar must be exactly 12 digits ({aadhaarDigitsOnly.length}/12)
                   </p>
                 )}
                 {aadhaarDigitsOnly.length === 12 && (
-                  <p className="text-xs text-green-600 mt-1">✓ Valid Aadhaar</p>
+                  <p className="text-xs text-[var(--status-success-fg)] mt-1">✓ Valid Aadhaar</p>
                 )}
               </div>
 
               {/* PAN Number */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-ink-secondary mb-1">
                   PAN Card Number
                 </label>
                 <input
@@ -473,7 +473,7 @@ export default function TeacherFormPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-ink-secondary mb-1">
                   Mobile Phone Number
                 </label>
                 <input
@@ -504,14 +504,14 @@ export default function TeacherFormPage() {
         </div>
 
         {/* ── 2. Professional & Academic Details ─────────────────────────── */}
-        <div className="card p-6">
-          <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-            <Briefcase className="w-4 h-4 text-primary-600" /> Professional & Employment Details
+        <div className="card p-5">
+          <h3 className="text-base font-semibold text-ink mb-4 flex items-center gap-2">
+            <Briefcase className="w-4 h-4 text-primary" /> Professional & Employment Details
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 Primary Subject / Department
               </label>
               <input
@@ -573,9 +573,9 @@ export default function TeacherFormPage() {
         </div>
 
         {/* ── 3. Family & Emergency Details ──────────────────────────────── */}
-        <div className="card p-6">
-          <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-            <Phone className="w-4 h-4 text-primary-600" /> Family & Emergency Contact
+        <div className="card p-5">
+          <h3 className="text-base font-semibold text-ink mb-4 flex items-center gap-2">
+            <Phone className="w-4 h-4 text-primary" /> Family & Emergency Contact
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -602,7 +602,7 @@ export default function TeacherFormPage() {
               onChange={(e) => setForm((prev) => ({ ...prev, maritalStatus: e.target.value }))}
             />
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 Emergency Contact Number
               </label>
               <input
@@ -622,9 +622,9 @@ export default function TeacherFormPage() {
         </div>
 
         {/* ── 4. Address & Location Details ──────────────────────────────── */}
-        <div className="card p-6">
-          <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-primary-600" /> Residential Address
+        <div className="card p-5">
+          <h3 className="text-base font-semibold text-ink mb-4 flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-primary" /> Residential Address
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -662,18 +662,18 @@ export default function TeacherFormPage() {
         </div>
 
         {/* ── 5. Teacher Documents & Attachments ─────────────────────────── */}
-        <div className="card p-6">
+        <div className="card p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+              <h3 className="text-base font-semibold text-ink">
                 Teacher Documents & Attachments
               </h3>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-ink-muted">
                 Attach document copies (PDF, JPG, PNG, DOC - Max 5MB each)
               </p>
             </div>
             {documents.length > 0 && (
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300">
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-full pastel-purple">
                 {documents.length} Attached
               </span>
             )}
@@ -682,29 +682,29 @@ export default function TeacherFormPage() {
           {/* Attached Documents List */}
           {documents.length > 0 && (
             <div className="mb-6 space-y-2">
-              <p className="text-xs font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider">
+              <p className="text-xs font-semibold text-ink-secondary uppercase tracking-wider">
                 Attached Files
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {documents.map((doc) => (
                   <div
                     key={doc.id}
-                    className="flex items-center justify-between p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60"
+                    className="flex items-center justify-between p-3 rounded-xl border border-subtle bg-surface-muted"
                   >
                     <div className="flex items-center gap-2.5 overflow-hidden">
-                      <FileText className="w-5 h-5 text-primary-600 flex-shrink-0" />
+                      <FileText className="w-5 h-5 text-primary flex-shrink-0" />
                       <div className="overflow-hidden">
-                        <p className="text-xs font-semibold text-gray-800 dark:text-gray-200 truncate">
+                        <p className="text-xs font-semibold text-ink truncate">
                           {doc.docLabel || doc.name}
                         </p>
-                        <p className="text-[10px] text-gray-400 truncate">{doc.name}</p>
+                        <p className="text-[10px] text-ink-muted truncate">{doc.name}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => setPreviewDoc(doc)}
-                        className="p-1 text-gray-400 hover:text-primary-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+                        className="p-1 text-ink-muted hover:text-primary rounded-lg hover:bg-surface-hover"
                         title="Preview document"
                       >
                         <Eye className="w-4 h-4" />
@@ -712,7 +712,7 @@ export default function TeacherFormPage() {
                       <button
                         type="button"
                         onClick={() => removeDoc(doc.id)}
-                        className="p-1 text-gray-400 hover:text-red-600 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"
+                        className="p-1 text-ink-muted hover:text-[var(--status-danger-fg)] rounded-lg hover:bg-[var(--status-danger-bg)]"
                         title="Delete document"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -725,8 +725,8 @@ export default function TeacherFormPage() {
           )}
 
           {/* Standard Teacher Documents Upload Grid */}
-          <div className="rounded-xl border border-primary-100 dark:border-primary-900/40 bg-primary-50/30 dark:bg-primary-900/10 p-4">
-            <p className="text-xs font-semibold text-primary-700 dark:text-primary-400 uppercase tracking-wider mb-2">
+          <div className="rounded-xl border border-subtle bg-primary-soft p-4">
+            <p className="text-xs font-semibold text-primary uppercase tracking-wider mb-2">
               + Upload Required Documents
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -735,20 +735,20 @@ export default function TeacherFormPage() {
                 return (
                   <div
                     key={t.value}
-                    className="flex items-center justify-between py-2 px-3 rounded-lg bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700"
+                    className="flex items-center justify-between py-2 px-3 rounded-lg bg-surface border border-subtle"
                   >
-                    <span className="text-xs text-gray-700 dark:text-gray-300 font-medium">
+                    <span className="text-xs text-ink-secondary font-medium">
                       {t.label}
                     </span>
                     {alreadyUploaded ? (
-                      <span className="text-[11px] text-green-600 font-medium flex items-center gap-1">
+                      <span className="text-[11px] text-[var(--status-success-fg)] font-medium flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5" /> Attached
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => triggerDocUpload(t.value)}
-                        className="flex items-center gap-1 text-xs text-primary-600 hover:text-primary-700 font-medium px-2 py-1 rounded-md hover:bg-primary-50 dark:hover:bg-primary-950/40"
+                        className="flex items-center gap-1 text-xs text-primary hover:text-primary-hover font-medium px-2 py-1 rounded-md hover:bg-primary-soft"
                       >
                         <Upload className="w-3 h-3" /> Upload
                       </button>
@@ -760,14 +760,14 @@ export default function TeacherFormPage() {
           </div>
 
           {/* Other Custom Document */}
-          <div className="mt-4 flex items-center justify-between p-3 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/20">
-            <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
+          <div className="mt-4 flex items-center justify-between p-3 rounded-xl border border-dashed border-subtle bg-surface-muted">
+            <span className="text-xs font-medium text-ink-secondary">
               Other Custom Document (e.g. Award Certificate, Publication, Reference)
             </span>
             <button
               type="button"
               onClick={() => triggerDocUpload('OTHER')}
-              className="flex items-center gap-1 text-xs text-primary-600 hover:text-primary-700 font-medium"
+              className="flex items-center gap-1 text-xs text-primary hover:text-primary font-medium"
             >
               <Plus className="w-3.5 h-3.5" /> Upload Other
             </button>
@@ -776,11 +776,11 @@ export default function TeacherFormPage() {
           {/* Other Document Name Modal */}
           {showOtherNameModal && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-6 w-full max-w-sm mx-4 border border-gray-200 dark:border-gray-700">
-                <h4 className="text-base font-semibold text-gray-900 dark:text-white mb-1 flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-primary-600" /> Document Name
+              <div className="bg-surface rounded-2xl shadow-2xl p-6 w-full max-w-sm mx-4 border border-subtle">
+                <h4 className="text-base font-semibold text-ink mb-1 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-primary" /> Document Name
                 </h4>
-                <p className="text-xs text-gray-500 mb-4">
+                <p className="text-xs text-ink-muted mb-4">
                   Enter a title for this custom document (e.g. National Award Certificate)
                 </p>
                 <input
@@ -799,7 +799,7 @@ export default function TeacherFormPage() {
                   <button
                     type="button"
                     onClick={() => setShowOtherNameModal(false)}
-                    className="px-4 py-2 text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors"
+                    className="px-4 py-2 text-sm font-medium text-ink-secondary hover:bg-surface-hover rounded-xl transition-colors"
                   >
                     Cancel
                   </button>
@@ -807,7 +807,7 @@ export default function TeacherFormPage() {
                     type="button"
                     onClick={confirmOtherDocName}
                     disabled={!pendingOtherName.trim()}
-                    className="px-4 py-2 text-sm font-medium bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="px-4 py-2 text-sm font-medium bg-primary text-white rounded-xl hover:bg-primary-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     Continue & Choose File
                   </button>
@@ -818,7 +818,7 @@ export default function TeacherFormPage() {
         </div>
 
         {/* ── Action Buttons ─────────────────────────────────────────────── */}
-        <div className="flex justify-end gap-3 pt-4 border-t border-gray-100 dark:border-gray-800">
+        <div className="flex justify-end gap-3 pt-4 border-t border-subtle">
           <Button variant="secondary" type="button" onClick={() => navigate('/teachers')}>
             Cancel
           </Button>

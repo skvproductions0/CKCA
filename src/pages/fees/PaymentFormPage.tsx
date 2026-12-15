@@ -213,12 +213,12 @@ export default function PaymentFormPage() {
 
   const pendingPaise = studentFees
     ? Math.max(
-        0,
-        studentFees.totalPaise +
-          (studentFees.previousDuePaise || 0) -
-          studentFees.paidPaise -
-          (studentFees.discountPaise || 0)
-      )
+      0,
+      studentFees.totalPaise +
+      (studentFees.previousDuePaise || 0) -
+      studentFees.paidPaise -
+      (studentFees.discountPaise || 0)
+    )
     : 0;
   const pendingRupees = pendingPaise / 100;
 
@@ -247,16 +247,16 @@ export default function PaymentFormPage() {
         {/* ── Left Column: Student Selection & Payment Form ─────────────── */}
         <div className="lg:col-span-2 space-y-6">
           {/* Step 1: Filter & Search Student Card */}
-          <div className="card p-6 border-2 border-primary-50 dark:border-gray-800">
-            <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-              <User className="w-4 h-4 text-primary-600" />
+          <div className="card p-5 border border-subtle">
+            <h3 className="text-base font-semibold text-ink mb-4 flex items-center gap-2">
+              <User className="w-4 h-4 text-primary" />
               1. Select Student
             </h3>
 
             {/* Class & Section Filters */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
+                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-wider">
                   Filter by Class
                 </label>
                 <select
@@ -277,7 +277,7 @@ export default function PaymentFormPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
+                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-wider">
                   Filter by Section
                 </label>
                 <select
@@ -299,11 +299,11 @@ export default function PaymentFormPage() {
             {/* Student Search & Dropdown */}
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
+                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-wider">
                   Search Student (Name / Roll No / Admission No)
                 </label>
                 <div className="relative">
-                  <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
+                  <Search className="w-4 h-4 text-ink-muted absolute left-3.5 top-3" />
                   <input
                     type="text"
                     placeholder="Type student name, admission no (e.g. ADM-2026-0001), or roll number..."
@@ -315,7 +315,7 @@ export default function PaymentFormPage() {
                     <button
                       type="button"
                       onClick={() => setStudentSearchQuery('')}
-                      className="absolute right-3 top-2.5 text-xs text-gray-400 hover:text-gray-600 px-1.5 py-0.5 rounded"
+                      className="absolute right-3 top-2.5 text-xs text-ink-muted hover:text-ink-secondary px-1.5 py-0.5 rounded"
                     >
                       Clear
                     </button>
@@ -325,11 +325,11 @@ export default function PaymentFormPage() {
 
               {/* Student Select Listbox */}
               <div>
-                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
+                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-wider">
                   Select Student * ({filteredStudents.length} available)
                 </label>
                 <select
-                  className={`input w-full ${errors.studentId ? 'border-red-400 focus:ring-red-400' : ''}`}
+                  className={`input w-full ${errors.studentId ? 'border-[var(--status-danger-fg)] focus:ring-[var(--status-danger-fg)]' : ''}`}
                   value={selectedStudentId}
                   onChange={(e) => setValue('studentId', e.target.value, { shouldValidate: true })}
                 >
@@ -346,16 +346,16 @@ export default function PaymentFormPage() {
                   })}
                 </select>
                 {errors.studentId && (
-                  <p className="text-xs text-red-500 mt-1">{errors.studentId.message}</p>
+                  <p className="text-xs text-[var(--status-danger-fg)] mt-1">{errors.studentId.message}</p>
                 )}
               </div>
             </div>
 
             {/* Selected Student Information Chip */}
             {selectedStudent && (
-              <div className="mt-4 p-4 rounded-xl bg-primary-50/50 dark:bg-primary-950/30 border border-primary-100 dark:border-primary-900/50 flex flex-wrap items-center justify-between gap-4">
+              <div className="mt-4 p-4 rounded-xl bg-primary-soft border border-subtle flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-full overflow-hidden bg-primary-100 dark:bg-primary-900 flex items-center justify-center border-2 border-primary-200 dark:border-primary-800">
+                  <div className="w-12 h-12 rounded-full overflow-hidden pastel-purple flex items-center justify-center border-2 border-subtle">
                     {selectedStudent.photoPath ? (
                       <img
                         src={getLocalFileUrl(selectedStudent.photoPath)}
@@ -363,14 +363,14 @@ export default function PaymentFormPage() {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <User className="w-6 h-6 text-primary-600" />
+                      <User className="w-6 h-6 text-primary" />
                     )}
                   </div>
                   <div>
-                    <h4 className="font-bold text-gray-900 dark:text-white text-base">
+                    <h4 className="font-semibold text-ink text-base">
                       {selectedStudent.name}
                     </h4>
-                    <p className="text-xs text-gray-500 font-mono">
+                    <p className="text-xs text-ink-muted font-mono">
                       {selectedStudent.admissionNumber} • {selectedStudent.class?.name ? `Class ${selectedStudent.class.name}` : ''}{selectedStudent.section?.name ? `-${selectedStudent.section.name}` : ''} {selectedStudent.rollNumber ? `• Roll: ${selectedStudent.rollNumber}` : ''}
                     </p>
                   </div>
@@ -390,20 +390,20 @@ export default function PaymentFormPage() {
           </div>
 
           {/* Step 2: Payment Entry Form */}
-          <form onSubmit={handleSubmit(onSubmit)} className="card p-6 space-y-5">
-            <h3 className="text-base font-semibold text-gray-900 dark:text-white flex items-center gap-2">
-              <Wallet className="w-4 h-4 text-emerald-600" />
+          <form onSubmit={handleSubmit(onSubmit)} className="card p-5 space-y-4">
+            <h3 className="text-base font-semibold text-ink flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-[var(--status-success-fg)]" />
               2. Payment Details
             </h3>
 
             {/* Quick Amount Auto-fills if pending exists */}
             {pendingRupees > 0 && (
               <div className="flex items-center gap-2 flex-wrap text-xs">
-                <span className="text-gray-500 font-medium">Quick Amount:</span>
+                <span className="text-ink-muted font-medium">Quick Amount:</span>
                 <button
                   type="button"
                   onClick={() => setValue('amount', pendingRupees, { shouldValidate: true })}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 font-semibold hover:bg-emerald-100 transition-colors border border-emerald-200 dark:border-emerald-800"
+                  className="px-2.5 py-1 rounded-xl bg-[var(--status-success-bg)] text-[var(--status-success-fg)] font-semibold hover:opacity-90 transition-colors border border-subtle"
                 >
                   Pay Full Due (₹{pendingRupees.toLocaleString()})
                 </button>
@@ -414,7 +414,7 @@ export default function PaymentFormPage() {
                       key={amt}
                       type="button"
                       onClick={() => setValue('amount', amt, { shouldValidate: true })}
-                      className="px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium hover:bg-gray-200 transition-colors"
+                      className="px-2.5 py-1 rounded-lg bg-surface-muted text-ink-secondary font-medium hover:bg-surface-hover hover:text-primary transition-colors"
                     >
                       ₹{amt.toLocaleString()}
                     </button>
@@ -464,7 +464,7 @@ export default function PaymentFormPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-100 dark:border-gray-800">
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-subtle">
               <Button variant="secondary" type="button" onClick={() => navigate('/payments')}>
                 Cancel
               </Button>
@@ -480,34 +480,34 @@ export default function PaymentFormPage() {
         <div className="space-y-6">
           {/* Fee Balance Card */}
           <div className="card p-5">
-            <h3 className="font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-primary-600" />
+            <h3 className="font-semibold text-ink mb-4 flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-primary" />
               Student Fee Account
             </h3>
 
             {studentFees ? (
               <div className="space-y-3.5">
-                <div className="flex justify-between items-center py-1.5 border-b border-gray-100 dark:border-gray-800">
-                  <span className="text-sm text-gray-500">Total Applicable Fee</span>
-                  <span className="font-bold text-gray-900 dark:text-white">
+                <div className="flex justify-between items-center py-1.5 border-b border-subtle">
+                  <span className="text-sm text-ink-muted">Total Applicable Fee</span>
+                  <span className="font-bold text-ink">
                     {formatCurrency(studentFees.totalPaise)}
                   </span>
                 </div>
-                <div className="flex justify-between items-center py-1.5 border-b border-gray-100 dark:border-gray-800">
-                  <span className="text-sm text-gray-500">Already Paid</span>
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                <div className="flex justify-between items-center py-1.5 border-b border-subtle">
+                  <span className="text-sm text-ink-muted">Already Paid</span>
+                  <span className="font-bold text-[var(--status-success-fg)]">
                     {formatCurrency(studentFees.paidPaise)}
                   </span>
                 </div>
-                <div className="flex justify-between items-center py-1.5 border-b border-gray-100 dark:border-gray-800">
-                  <span className="text-sm text-gray-500">Remaining Due</span>
-                  <span className={`font-bold ${pendingPaise > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600'}`}>
+                <div className="flex justify-between items-center py-1.5 border-b border-subtle">
+                  <span className="text-sm text-ink-muted">Remaining Due</span>
+                  <span className={`font-bold ${pendingPaise > 0 ? 'text-[var(--status-warning-fg)]' : 'text-[var(--status-success-fg)]'}`}>
                     {formatCurrency(pendingPaise)}
                   </span>
                 </div>
 
                 <div className="pt-2">
-                  <div className="flex justify-between text-xs text-gray-500 mb-1">
+                  <div className="flex justify-between text-xs text-ink-muted mb-1">
                     <span>Payment Progress</span>
                     <span>
                       {studentFees.totalPaise > 0
@@ -515,9 +515,9 @@ export default function PaymentFormPage() {
                         : '100%'}
                     </span>
                   </div>
-                  <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5 overflow-hidden">
+                  <div className="w-full bg-surface-muted rounded-full h-2.5 overflow-hidden">
                     <div
-                      className="bg-emerald-500 h-2.5 rounded-full transition-all duration-500"
+                      className="bg-[var(--color-accent-mint)] h-2.5 rounded-full transition-all duration-500"
                       style={{
                         width: `${studentFees.totalPaise > 0 ? Math.min(100, (studentFees.paidPaise / studentFees.totalPaise) * 100) : 0}%`,
                       }}
@@ -526,7 +526,7 @@ export default function PaymentFormPage() {
                 </div>
               </div>
             ) : (
-              <div className="p-6 text-center text-gray-400 text-sm">
+              <div className="p-6 text-center text-ink-muted text-sm">
                 Select a student to view fee status and outstanding balance.
               </div>
             )}
@@ -534,27 +534,27 @@ export default function PaymentFormPage() {
 
           {/* Success / Last Receipt Card */}
           {lastPayment && (
-            <div className="card p-5 border-2 border-emerald-200 dark:border-emerald-800 bg-gradient-to-br from-emerald-50/60 to-transparent dark:from-emerald-950/30">
+            <div className="card p-5 border-2 border-subtle pastel-mint">
               <div className="flex items-center gap-2 mb-3">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                <h3 className="font-bold text-emerald-800 dark:text-emerald-300">
+                <CheckCircle2 className="w-5 h-5 text-[var(--status-success-fg)]" />
+                <h3 className="font-bold text-[var(--status-success-fg)]">
                   Payment Successful!
                 </h3>
               </div>
 
-              <div className="space-y-2 text-sm text-gray-700 dark:text-gray-300 mb-4 bg-white dark:bg-gray-800/80 p-3 rounded-xl border border-emerald-100 dark:border-emerald-900/40">
+              <div className="space-y-2 text-sm text-ink-secondary mb-4 bg-surface p-3 rounded-xl border border-subtle">
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Receipt No:</span>
+                  <span className="text-ink-muted">Receipt No:</span>
                   <strong className="font-mono">{lastPayment.receiptNumber as string}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Amount:</span>
-                  <strong className="text-emerald-600">
+                  <span className="text-ink-muted">Amount:</span>
+                  <strong className="text-[var(--status-success-fg)]">
                     {formatCurrency(lastPayment.amountPaise as number)}
                   </strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Method:</span>
+                  <span className="text-ink-muted">Method:</span>
                   <span>{lastPayment.paymentMethod as string}</span>
                 </div>
               </div>
@@ -568,13 +568,13 @@ export default function PaymentFormPage() {
                 </Button>
               </div>
 
-              <div className="mt-3 pt-3 border-t border-emerald-200/50 dark:border-emerald-900/40 flex flex-col gap-2">
+              <div className="mt-3 pt-3 border-t border-subtle flex flex-col gap-2">
                 {selectedStudentId && (
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => navigate(`/students/${selectedStudentId}?tab=fees`)}
-                    className="w-full text-xs text-primary-600 hover:text-primary-700 justify-center"
+                    className="w-full text-xs text-primary hover:text-primary justify-center"
                   >
                     <ExternalLink className="w-3.5 h-3.5 mr-1" /> View in Student Profile
                   </Button>
@@ -583,7 +583,7 @@ export default function PaymentFormPage() {
                   variant="ghost"
                   size="sm"
                   onClick={handleResetForNewPayment}
-                  className="w-full text-xs text-gray-500 justify-center"
+                  className="w-full text-xs text-ink-muted justify-center"
                 >
                   <RotateCcw className="w-3.5 h-3.5 mr-1" /> Record Another Payment
                 </Button>

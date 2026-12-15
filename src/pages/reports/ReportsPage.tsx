@@ -171,7 +171,7 @@ export default function ReportsPage() {
                 <thead><tr className="border-b"><th className="text-left p-2">Receipt</th><th className="text-left p-2">Student</th><th className="text-right p-2">Amount</th></tr></thead>
                 <tbody>
                   {((reportData as { payments: Record<string, unknown>[] }).payments || []).map((p, i) => (
-                    <tr key={i} className="border-b border-gray-100">
+                    <tr key={i} className="border-b border-subtle">
                       <td className="p-2">{p.receiptNumber as string}</td>
                       <td className="p-2">{(p.student as { name: string })?.name}</td>
                       <td className="p-2 text-right">{formatCurrency(p.amountPaise as number)}</td>
@@ -199,14 +199,14 @@ export default function ReportsPage() {
               </thead>
               <tbody>
                 {reportData.length === 0 ? (
-                  <tr><td colSpan={5} className="p-4 text-center text-gray-500">No pending fees</td></tr>
+                  <tr><td colSpan={5} className="p-4 text-center text-ink-muted">No pending fees</td></tr>
                 ) : reportData.map((row: any, i: number) => (
-                  <tr key={i} className="border-b border-gray-100">
+                  <tr key={i} className="border-b border-subtle">
                     <td className="p-2 font-medium">{row.student?.name || '-'}</td>
                     <td className="p-2">{row.student?.class?.name || '-'}</td>
                     <td className="p-2 text-right">{formatCurrency(row.totalPaise || 0)}</td>
-                    <td className="p-2 text-right text-green-600">{formatCurrency(row.paidPaise || 0)}</td>
-                    <td className="p-2 text-right text-orange-600 font-semibold">{formatCurrency(row.pendingPaise || 0)}</td>
+                    <td className="p-2 text-right text-[var(--status-success-fg)]">{formatCurrency(row.paidPaise || 0)}</td>
+                    <td className="p-2 text-right text-[var(--pastel-peach-fg)] font-semibold">{formatCurrency(row.pendingPaise || 0)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -225,13 +225,13 @@ export default function ReportsPage() {
               </thead>
               <tbody>
                 {reportData.length === 0 ? (
-                  <tr><td colSpan={4} className="p-4 text-center text-gray-500">No class fee data</td></tr>
+                  <tr><td colSpan={4} className="p-4 text-center text-ink-muted">No class fee data</td></tr>
                 ) : reportData.map((row: any, i: number) => (
-                  <tr key={i} className="border-b border-gray-100">
+                  <tr key={i} className="border-b border-subtle">
                     <td className="p-2 font-medium">Class {row.class}</td>
                     <td className="p-2 text-right">{formatCurrency(row.totalPaise || 0)}</td>
-                    <td className="p-2 text-right text-green-600">{formatCurrency(row.collectedPaise || 0)}</td>
-                    <td className="p-2 text-right text-orange-600 font-semibold">{formatCurrency(row.pendingPaise || 0)}</td>
+                    <td className="p-2 text-right text-[var(--status-success-fg)]">{formatCurrency(row.collectedPaise || 0)}</td>
+                    <td className="p-2 text-right text-[var(--pastel-peach-fg)] font-semibold">{formatCurrency(row.pendingPaise || 0)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -251,16 +251,16 @@ export default function ReportsPage() {
               </thead>
               <tbody>
                 {reportData.length === 0 ? (
-                  <tr><td colSpan={5} className="p-4 text-center text-gray-500">No attendance records found</td></tr>
+                  <tr><td colSpan={5} className="p-4 text-center text-ink-muted">No attendance records found</td></tr>
                 ) : reportData.map((row: any, i: number) => (
-                  <tr key={i} className="border-b border-gray-100">
+                  <tr key={i} className="border-b border-subtle">
                     <td className="p-2 font-medium">{row.student?.name || '-'}</td>
                     <td className="p-2">
                       {row.student?.class?.name ? `Class ${row.student.class.name}` : '-'}
                       {row.student?.section?.name ? ` (${row.student.section.name})` : ''}
                     </td>
                     <td className="p-2 text-right">{row.workingDays ?? 0}</td>
-                    <td className="p-2 text-right text-green-600">{row.present ?? 0}</td>
+                    <td className="p-2 text-right text-[var(--status-success-fg)]">{row.present ?? 0}</td>
                     <td className="p-2 text-right font-semibold">{row.percentage ?? 0}%</td>
                   </tr>
                 ))}

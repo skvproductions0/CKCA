@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
-import { PageHeader, LoadingSpinner, Badge } from '../../components/ui/Common';
+import { PageHeader, LoadingSpinner, Badge, NameAvatar, TableCheckbox } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/Modal';
 import { formatDate, apiCall } from '../../utils/helpers';
@@ -15,6 +15,12 @@ export default function AdmissionsPage() {
   const [admissions, setAdmissions] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const toggleSelect = (rowId: string) =>
+    setSelectedIds((prev) => (prev.includes(rowId) ? prev.filter((x) => x !== rowId) : [...prev, rowId]));
+  const toggleSelectAll = () =>
+    setSelectedIds(selectedIds.length === admissions.length && admissions.length > 0 ? [] : admissions.map((a) => a.id as string));
 
   useEffect(() => { loadData(); }, [academicYear?.id]);
 
@@ -66,12 +72,19 @@ export default function AdmissionsPage() {
         }
       />
 
-      <div className="card overflow-hidden">
+      <div className="table-shell">
         <table className="w-full text-sm">
-          <thead className="bg-gray-50 dark:bg-gray-800">
+          <thead className="table-head">
             <tr>
+              <th className="w-11 p-4">
+                <TableCheckbox
+                  checked={admissions.length > 0 && selectedIds.length === admissions.length}
+                  onChange={toggleSelectAll}
+                  ariaLabel="Select all admissions"
+                />
+              </th>
               <th className="text-left p-4">Admission No</th>
-              <th className="text-left p-4">Name</th>
+              <th className="text-left p-4">Applicant</th>
               <th className="text-left p-4">Phone</th>
               <th className="text-left p-4">Date</th>
               <th className="text-left p-4">Status</th>
@@ -79,31 +92,47 @@ export default function AdmissionsPage() {
             </tr>
           </thead>
           <tbody>
-            {admissions.map(a => (
-              <tr key={a.id as string} className="border-t border-gray-100 dark:border-gray-800">
-                <td className="p-4 font-mono text-xs">{a.admissionNumber as string}</td>
-                <td className="p-4 font-medium">{a.name as string}</td>
-                <td className="p-4">{a.phone as string || '-'}</td>
-                <td className="p-4">{formatDate(a.admissionDate as string)}</td>
-                <td className="p-4"><Badge variant={a.status === 'ENROLLED' ? 'success' : a.status === 'PENDING' ? 'warning' : 'info'}>{a.status as string}</Badge></td>
-                <td className="p-4 text-right">
-                  <div className="flex justify-end items-center gap-2">
-                    {a.status === 'PENDING' && <Button size="sm" onClick={() => handleApprove(a.id as string)}>Approve</Button>}
-                    <button
-                      type="button"
-                      onClick={() => setDeleteId(a.id as string)}
-                      className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
-                      title="Delete Admission"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+            {admissions.map((a) => {
+              const rowId = a.id as string;
+              const isSelected = selectedIds.includes(rowId);
+              return (
+                <tr key={rowId} className={`table-row ${isSelected ? 'table-row-selected' : ''}`}>
+                  <td className="p-4">
+                    <TableCheckbox
+                      checked={isSelected}
+                      onChange={() => toggleSelect(rowId)}
+                      ariaLabel={`Select ${a.name as string}`}
+                    />
+                  </td>
+                  <td className="p-4 font-mono text-xs text-ink-secondary">{a.admissionNumber as string}</td>
+                  <td className="p-4">
+                    <div className="flex items-center gap-3">
+                      <NameAvatar name={a.name as string} photoPath={a.photoPath as string | undefined} tone="sky" />
+                      <span className="font-semibold text-ink">{a.name as string}</span>
+                    </div>
+                  </td>
+                  <td className="p-4 text-ink-secondary">{a.phone as string || '-'}</td>
+                  <td className="p-4 text-ink-secondary">{formatDate(a.admissionDate as string)}</td>
+                  <td className="p-4"><Badge variant={a.status === 'ENROLLED' ? 'success' : a.status === 'PENDING' ? 'warning' : 'info'}>{a.status as string}</Badge></td>
+                  <td className="p-4 text-right">
+                    <div className="flex justify-end items-center gap-2">
+                      {a.status === 'PENDING' && <Button size="sm" onClick={() => handleApprove(rowId)}>Approve</Button>}
+                      <button
+                        type="button"
+                        onClick={() => setDeleteId(rowId)}
+                        className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)]"
+                        title="Delete Admission"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
-        {admissions.length === 0 && <p className="p-8 text-center text-gray-500">No admissions yet</p>}
+        {admissions.length === 0 && <p className="p-8 text-center text-ink-muted">No admissions yet</p>}
       </div>
 
       <ConfirmDialog

@@ -120,15 +120,15 @@ export default function ExaminationsPage() {
           return (
             <div key={ex.id as string} className="card p-5 flex justify-between items-start gap-2">
               <div>
-                <h3 className="font-bold text-lg">{ex.name as string}</h3>
-                <p className="text-sm text-gray-500 mt-1">Class {cls?.name}</p>
+                <h3 className="font-semibold text-lg">{ex.name as string}</h3>
+                <p className="text-sm text-ink-muted mt-1">Class {cls?.name}</p>
                 <p className="text-sm mt-3">{formatDate(ex.startDate as string)} — {formatDate(ex.endDate as string)}</p>
               </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => openEditModal(ex)}
-                  className="p-1.5 rounded-lg text-gray-400 hover:text-primary-600 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  className="p-1.5 rounded-lg text-ink-muted hover:text-primary hover:bg-surface-hover"
                   title="Edit Exam"
                 >
                   <Edit className="w-4 h-4" />
@@ -136,7 +136,7 @@ export default function ExaminationsPage() {
                 <button
                   type="button"
                   onClick={() => setDeleteId(ex.id as string)}
-                  className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
+                  className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)]"
                   title="Delete Exam"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -145,7 +145,7 @@ export default function ExaminationsPage() {
             </div>
           );
         })}
-        {exams.length === 0 && <p className="text-gray-500 col-span-full text-center py-8">No examinations created yet</p>}
+        {exams.length === 0 && <p className="text-ink-muted col-span-full text-center py-8">No examinations created yet</p>}
       </div>
 
       <Modal isOpen={showAdd} onClose={() => setShowAdd(false)} title={editId ? 'Edit Examination' : 'Create Examination'}>

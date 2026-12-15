@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
-import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination } from '../../components/ui/Common';
+import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination, NameAvatar, TableCheckbox } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { Modal, ConfirmDialog } from '../../components/ui/Modal';
 import { formatCurrency, formatDate, apiCall } from '../../utils/helpers';
@@ -33,6 +33,7 @@ interface PaymentItem {
     name: string;
     admissionNumber: string;
     rollNumber?: string | null;
+    photoPath?: string | null;
     class?: { id: string; name: string } | null;
     section?: { id: string; name: string } | null;
   } | null;
@@ -55,6 +56,12 @@ export default function PaymentsPage() {
 
   // Selected receipt for in-app View Modal
   const [viewPayment, setViewPayment] = useState<PaymentItem | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const toggleSelect = (rowId: string) =>
+    setSelectedIds((prev) => (prev.includes(rowId) ? prev.filter((x) => x !== rowId) : [...prev, rowId]));
+  const toggleSelectAll = () =>
+    setSelectedIds(selectedIds.length === payments.length && payments.length > 0 ? [] : payments.map((p) => p.id));
 
   useEffect(() => {
     loadPayments();
@@ -124,7 +131,7 @@ export default function PaymentsPage() {
       {/* Search Bar */}
       <div className="card p-4">
         <div className="relative max-w-md">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
           <input
             className="input pl-10 w-full"
             placeholder="Search by receipt number, student name..."
@@ -137,7 +144,7 @@ export default function PaymentsPage() {
           {search && (
             <button
               onClick={() => setSearch('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-muted hover:text-ink-secondary"
             >
               Clear
             </button>
@@ -165,70 +172,88 @@ export default function PaymentsPage() {
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm min-w-[760px]">
-                <thead className="bg-gray-50 dark:bg-gray-800/80 border-b border-gray-100 dark:border-gray-800">
+                <thead className="table-head border-b border-subtle">
                   <tr>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="w-11 p-4">
+                      <TableCheckbox
+                        checked={payments.length > 0 && selectedIds.length === payments.length}
+                        onChange={toggleSelectAll}
+                        ariaLabel="Select all payments"
+                      />
+                    </th>
+                    <th className="text-left p-4">
                       Receipt No
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4">
                       Date
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4">
                       Student
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4">
                       Class & Sec
                     </th>
-                    <th className="text-right p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-right p-4">
                       Amount
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4">
                       Method
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4">
                       Status
                     </th>
-                    <th className="text-right p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-right p-4">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                <tbody>
                   {payments.map((p) => {
                     const student = p.student;
                     const clsName = student?.class?.name ? `Class ${student.class.name}` : '-';
                     const secName = student?.section?.name ? ` (${student.section.name})` : '';
+                    const isSelected = selectedIds.includes(p.id);
 
                     return (
                       <tr
                         key={p.id}
-                        className="hover:bg-gray-50/80 dark:hover:bg-gray-800/50 transition-colors cursor-pointer"
+                        className={`table-row cursor-pointer ${isSelected ? 'table-row-selected' : ''}`}
                         onClick={() => setViewPayment(p)}
                       >
-                        <td className="p-4 font-mono font-semibold text-xs text-primary-600 dark:text-primary-400">
+                        <td className="p-4">
+                          <TableCheckbox
+                            checked={isSelected}
+                            onChange={() => toggleSelect(p.id)}
+                            ariaLabel={`Select ${p.receiptNumber}`}
+                          />
+                        </td>
+                        <td className="p-4 font-mono font-semibold text-xs text-primary">
                           {p.receiptNumber}
                         </td>
-                        <td className="p-4 text-gray-600 dark:text-gray-300">
+                        <td className="p-4 text-ink-secondary">
                           {formatDate(p.paymentDate)}
                         </td>
-                        <td className="p-4 font-medium text-gray-900 dark:text-white">
-                          <div>
-                            <span>{student?.name || 'Unknown Student'}</span>
-                            {student?.admissionNumber && (
-                              <span className="block text-[11px] font-mono text-gray-400">
-                                {student.admissionNumber}
-                              </span>
-                            )}
+                        <td className="p-4 font-medium text-ink">
+                          <div className="flex items-center gap-3">
+                            <NameAvatar name={student?.name || 'Unknown'} photoPath={student?.photoPath} tone="mint" />
+                            <div>
+                              <span className="font-semibold text-ink">{student?.name || 'Unknown Student'}</span>
+                              {student?.admissionNumber && (
+                                <span className="block text-[11px] font-mono text-ink-muted">
+                                  {student.admissionNumber}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </td>
-                        <td className="p-4 text-gray-600 dark:text-gray-300">
+                        <td className="p-4 text-ink-secondary">
                           {clsName}{secName}
                         </td>
-                        <td className="p-4 text-right font-bold text-emerald-600 dark:text-emerald-400 text-sm">
+                        <td className="p-4 text-right font-bold text-[var(--status-success-fg)] text-sm">
                           {formatCurrency(p.amountPaise)}
                         </td>
-                        <td className="p-4 text-gray-600 dark:text-gray-300">
-                          <span className="px-2 py-0.5 rounded text-xs bg-gray-100 dark:bg-gray-800 font-medium">
+                        <td className="p-4 text-ink-secondary">
+                          <span className="px-2 py-0.5 rounded text-xs bg-surface-muted font-medium">
                             {p.paymentMethod}
                           </span>
                         </td>
@@ -242,7 +267,7 @@ export default function PaymentsPage() {
                             <button
                               type="button"
                               onClick={() => setViewPayment(p)}
-                              className="p-1.5 rounded-lg text-gray-400 hover:text-primary-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                              className="p-1.5 rounded-lg text-ink-muted hover:text-primary hover:bg-surface-hover transition-colors"
                               title="View Receipt Details"
                             >
                               <Eye className="w-4 h-4" />
@@ -250,7 +275,7 @@ export default function PaymentsPage() {
                             <button
                               type="button"
                               onClick={() => handlePrintReceipt(p)}
-                              className="p-1.5 rounded-lg text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors"
+                              className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-success-fg)] hover:bg-[var(--status-success-bg)] transition-colors"
                               title="Print / Download PDF Receipt"
                             >
                               <Printer className="w-4 h-4" />
@@ -259,7 +284,7 @@ export default function PaymentsPage() {
                               <button
                                 type="button"
                                 onClick={() => setCancelId(p.id)}
-                                className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                                className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] transition-colors"
                                 title="Cancel Payment"
                               >
                                 <XCircle className="w-4 h-4" />
@@ -275,7 +300,7 @@ export default function PaymentsPage() {
             </div>
 
             {totalPages > 1 && (
-              <div className="p-4 border-t border-gray-100 dark:border-gray-800">
+              <div className="p-4 border-t border-subtle">
                 <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
               </div>
             )}
@@ -293,17 +318,17 @@ export default function PaymentsPage() {
         {viewPayment && (
           <div className="space-y-6">
             {/* Header info */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-gradient-to-r from-primary-500/10 via-emerald-500/10 to-transparent border border-primary-100 dark:border-primary-900/40">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-primary-soft border border-subtle">
               <div>
-                <span className="text-xs text-gray-500 uppercase tracking-wider block">Receipt Number</span>
-                <h3 className="font-mono font-bold text-lg text-primary-600 dark:text-primary-400">
+                <span className="text-xs text-ink-muted uppercase tracking-wider block">Receipt Number</span>
+                <h3 className="font-mono font-semibold text-lg text-primary">
                   {viewPayment.receiptNumber}
                 </h3>
               </div>
               <div className="sm:text-right">
-                <span className="text-xs text-gray-500 block">Date & Status</span>
+                <span className="text-xs text-ink-muted block">Date & Status</span>
                 <div className="flex items-center sm:justify-end gap-2 mt-0.5">
-                  <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                  <span className="text-xs font-medium text-ink-secondary">
                     {formatDate(viewPayment.paymentDate)}
                   </span>
                   <Badge variant={viewPayment.status === 'COMPLETED' ? 'success' : 'danger'}>
@@ -316,34 +341,34 @@ export default function PaymentsPage() {
             {/* Student & Payment Breakdown */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Student Details Card */}
-              <div className="card p-4 border border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
-                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-primary-600" /> Student Information
+              <div className="card p-4 border border-subtle bg-surface-muted">
+                <h4 className="text-xs font-semibold text-ink-muted uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-primary" /> Student Information
                 </h4>
                 <div className="space-y-2 text-sm">
                   <div>
-                    <span className="text-xs text-gray-400 block">Student Name:</span>
-                    <strong className="text-gray-900 dark:text-white">
+                    <span className="text-xs text-ink-muted block">Student Name:</span>
+                    <strong className="text-ink">
                       {viewPayment.student?.name || 'N/A'}
                     </strong>
                   </div>
                   <div>
-                    <span className="text-xs text-gray-400 block">Admission Number:</span>
-                    <span className="font-mono text-gray-700 dark:text-gray-300">
+                    <span className="text-xs text-ink-muted block">Admission Number:</span>
+                    <span className="font-mono text-ink-secondary">
                       {viewPayment.student?.admissionNumber || 'N/A'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-xs text-gray-400 block">Class & Section:</span>
-                    <span className="text-gray-700 dark:text-gray-300">
+                    <span className="text-xs text-ink-muted block">Class & Section:</span>
+                    <span className="text-ink-secondary">
                       {viewPayment.student?.class?.name ? `Class ${viewPayment.student.class.name}` : '-'}
                       {viewPayment.student?.section?.name ? ` (${viewPayment.student.section.name})` : ''}
                     </span>
                   </div>
                   {viewPayment.student?.rollNumber && (
                     <div>
-                      <span className="text-xs text-gray-400 block">Roll Number:</span>
-                      <span className="text-gray-700 dark:text-gray-300">
+                      <span className="text-xs text-ink-muted block">Roll Number:</span>
+                      <span className="text-ink-secondary">
                         {viewPayment.student.rollNumber}
                       </span>
                     </div>
@@ -359,7 +384,7 @@ export default function PaymentsPage() {
                       setViewPayment(null);
                       navigate(`/students/${stuId}?tab=fees`);
                     }}
-                    className="mt-4 text-xs text-primary-600 hover:text-primary-700 p-0 h-auto"
+                    className="mt-4 text-xs text-primary hover:text-primary p-0 h-auto"
                   >
                     <ExternalLink className="w-3 h-3 mr-1" /> Open Student Profile
                   </Button>
@@ -367,43 +392,43 @@ export default function PaymentsPage() {
               </div>
 
               {/* Payment Details Card */}
-              <div className="card p-4 border border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30">
-                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                  <CreditCard className="w-3.5 h-3.5 text-emerald-600" /> Payment Information
+              <div className="card p-4 border border-subtle bg-surface-muted">
+                <h4 className="text-xs font-semibold text-ink-muted uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                  <CreditCard className="w-3.5 h-3.5 text-[var(--status-success-fg)]" /> Payment Information
                 </h4>
                 <div className="space-y-2 text-sm">
                   <div>
-                    <span className="text-xs text-gray-400 block">Amount Paid:</span>
-                    <strong className="text-lg text-emerald-600 dark:text-emerald-400 font-bold">
+                    <span className="text-xs text-ink-muted block">Amount Paid:</span>
+                    <strong className="text-lg text-[var(--status-success-fg)] font-bold">
                       {formatCurrency(viewPayment.amountPaise)}
                     </strong>
                   </div>
                   <div>
-                    <span className="text-xs text-gray-400 block">Payment Method:</span>
-                    <span className="font-medium text-gray-700 dark:text-gray-300">
+                    <span className="text-xs text-ink-muted block">Payment Method:</span>
+                    <span className="font-medium text-ink-secondary">
                       {viewPayment.paymentMethod}
                     </span>
                   </div>
                   {viewPayment.feeCategory?.name && (
                     <div>
-                      <span className="text-xs text-gray-400 block">Fee Category:</span>
-                      <span className="text-gray-700 dark:text-gray-300">
+                      <span className="text-xs text-ink-muted block">Fee Category:</span>
+                      <span className="text-ink-secondary">
                         {viewPayment.feeCategory.name}
                       </span>
                     </div>
                   )}
                   {viewPayment.collectedBy?.fullName && (
                     <div>
-                      <span className="text-xs text-gray-400 block">Collected By:</span>
-                      <span className="text-gray-700 dark:text-gray-300">
+                      <span className="text-xs text-ink-muted block">Collected By:</span>
+                      <span className="text-ink-secondary">
                         {viewPayment.collectedBy.fullName}
                       </span>
                     </div>
                   )}
                   {viewPayment.remarks && (
                     <div>
-                      <span className="text-xs text-gray-400 block">Remarks / Notes:</span>
-                      <p className="text-xs text-gray-600 dark:text-gray-400 italic">
+                      <span className="text-xs text-ink-muted block">Remarks / Notes:</span>
+                      <p className="text-xs text-ink-secondary italic">
                         {viewPayment.remarks}
                       </p>
                     </div>
@@ -413,14 +438,14 @@ export default function PaymentsPage() {
             </div>
 
             {/* Action Buttons in Modal */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-gray-100 dark:border-gray-800">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-subtle">
               {viewPayment.status === 'COMPLETED' ? (
                 <button
                   type="button"
                   onClick={() => {
                     setCancelId(viewPayment.id);
                   }}
-                  className="text-xs text-red-500 hover:text-red-700 flex items-center gap-1 font-medium"
+                  className="text-xs text-[var(--status-danger-fg)] hover:text-[var(--status-danger-fg)] flex items-center gap-1 font-medium"
                 >
                   <XCircle className="w-3.5 h-3.5" /> Cancel This Payment
                 </button>

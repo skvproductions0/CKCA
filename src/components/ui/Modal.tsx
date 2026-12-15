@@ -16,11 +16,11 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/50" onClick={onClose} />
-      <div className={`relative w-full ${sizes[size]} bg-white dark:bg-gray-900 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 max-h-[90vh] flex flex-col`}>
-        <div className="flex items-center justify-between p-5 border-b border-gray-200 dark:border-gray-700">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800">
+      <div className="fixed inset-0 bg-black/50 backdrop-blur-[1px]" onClick={onClose} />
+      <div className={`relative w-full ${sizes[size]} bg-surface text-ink rounded-2xl shadow-modal border border-subtle max-h-[90vh] flex flex-col`}>
+        <div className="flex items-center justify-between p-4 border-b border-subtle">
+          <h2 className="text-lg font-semibold text-ink">{title}</h2>
+          <button onClick={onClose} className="p-1.5 rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -49,10 +49,10 @@ export function ConfirmDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative w-full max-w-md bg-white dark:bg-gray-900 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 p-6">
-        <h3 className="text-lg font-semibold mb-2">{title}</h3>
-        <p className="text-gray-600 dark:text-gray-400 mb-6">{message}</p>
+      <div className="fixed inset-0 bg-black/50 backdrop-blur-[1px]" onClick={onClose} />
+      <div className="relative w-full max-w-md bg-surface text-ink rounded-2xl shadow-modal border border-subtle p-5">
+        <h3 className="text-lg font-semibold text-ink mb-2">{title}</h3>
+        <p className="text-sm text-ink-secondary mb-6">{message}</p>
         <div className="flex justify-end gap-3">
           <button onClick={onClose} className="btn-secondary">Cancel</button>
           <button
@@ -94,26 +94,25 @@ export function TypeConfirmDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/60" onClick={handleClose} />
-      <div className="relative w-full max-w-md bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-red-200 dark:border-red-900/50 overflow-hidden">
-        {/* Red top bar */}
-        <div className="h-1.5 w-full bg-gradient-to-r from-red-500 to-rose-500" />
-        <div className="p-6">
+      <div className="fixed inset-0 bg-black/60 backdrop-blur-[1px]" onClick={handleClose} />
+      <div className="relative w-full max-w-md bg-surface text-ink rounded-2xl shadow-modal border border-subtle overflow-hidden">
+        <div className="h-1.5 w-full bg-[var(--status-danger-fg)]" />
+        <div className="p-5">
           <div className="flex items-start gap-4 mb-5">
-            <div className="flex-shrink-0 w-11 h-11 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center">
-              <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
+            <div className="flex-shrink-0 w-11 h-11 rounded-full bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] flex items-center justify-center">
+              <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-gray-900 dark:text-white">{title}</h3>
-              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{message}</p>
+              <h3 className="text-lg font-semibold text-ink">{title}</h3>
+              <p className="text-sm text-ink-muted mt-1">{message}</p>
             </div>
           </div>
 
           <div className="mb-5">
             {children && <div className="mb-4">{children}</div>}
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">
+            <p className="text-sm text-ink-secondary mb-2">
               Confirm by typing{' '}
-              <span className="font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 px-1.5 py-0.5 rounded">
+              <span className="font-semibold text-[var(--status-danger-fg)] bg-[var(--status-danger-bg)] px-1.5 py-0.5 rounded-md">
                 {requiredText}
               </span>{' '}
               below:
@@ -124,11 +123,11 @@ export function TypeConfirmDialog({
               onChange={e => setTyped(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') handleConfirm(); if (e.key === 'Escape') handleClose(); }}
               placeholder={`Type "${requiredText}" to confirm`}
-              className="w-full px-4 py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent transition-all"
+              className="input"
               autoFocus
             />
             {typed.length > 0 && typed !== requiredText && (
-              <p className="text-xs text-red-500 mt-1.5">Text does not match. Please type exactly: <strong>{requiredText}</strong></p>
+              <p className="text-xs text-[var(--status-danger-fg)] mt-1.5">Text does not match. Please type exactly: <strong>{requiredText}</strong></p>
             )}
           </div>
 
@@ -137,11 +136,10 @@ export function TypeConfirmDialog({
             <button
               onClick={handleConfirm}
               disabled={typed !== requiredText || loading}
-              className={`px-4 py-2 text-sm font-medium rounded-lg transition-all ${
-                typed === requiredText && !loading
-                  ? 'bg-red-600 hover:bg-red-700 text-white shadow-sm cursor-pointer'
-                  : 'bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed'
-              }`}
+              className={`px-4 py-2.5 text-sm font-semibold rounded-xl transition-all ${typed === requiredText && !loading
+                  ? 'btn-danger'
+                  : 'bg-surface-muted text-ink-muted border border-subtle cursor-not-allowed'
+                }`}
             >
               {loading ? 'Deleting...' : confirmText}
             </button>

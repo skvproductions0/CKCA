@@ -171,7 +171,7 @@ export default function AttendancePage() {
       />
 
       {/* ── 1. Filter & Date Card ────────────────────────────────────────── */}
-      <div className="card p-5 border-2 border-primary-50 dark:border-gray-800">
+      <div className="card p-5 border border-subtle">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
           {/* Class Select */}
           <Select
@@ -200,8 +200,8 @@ export default function AttendancePage() {
               !selectedClass
                 ? '← Select class first'
                 : (selectedClassData?.sections || []).length === 0
-                ? 'No sections'
-                : 'Select section'
+                  ? 'No sections'
+                  : 'Select section'
             }
             value={selectedSection}
             onChange={(e) => setSelectedSection(e.target.value)}
@@ -210,13 +210,13 @@ export default function AttendancePage() {
           {/* Date Picker */}
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider">
+              <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-wider">
                 Date
               </label>
               <button
                 type="button"
                 onClick={() => setDate(new Date().toISOString().split('T')[0])}
-                className="text-[11px] text-primary-600 hover:underline font-medium"
+                className="text-[11px] text-primary hover:underline font-medium"
               >
                 Today
               </button>
@@ -237,7 +237,7 @@ export default function AttendancePage() {
               type="button"
               onClick={() => markAll('PRESENT')}
               disabled={records.length === 0}
-              className="flex-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="flex-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-[var(--status-success-bg)] hover:pastel-mint text-[var(--status-success-fg)] border border-subtle transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <CheckCircle className="w-3.5 h-3.5" /> All Present
             </button>
@@ -245,7 +245,7 @@ export default function AttendancePage() {
               type="button"
               onClick={() => markAll('ABSENT')}
               disabled={records.length === 0}
-              className="flex-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/60 border border-red-200 dark:border-red-800 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="flex-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-[var(--status-danger-bg)] hover:opacity-90 text-[var(--status-danger-fg)] border border-subtle transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <XCircle className="w-3.5 h-3.5" /> All Absent
             </button>
@@ -256,60 +256,60 @@ export default function AttendancePage() {
       {/* ── 2. Real-Time Stats Overview Card ─────────────────────────────── */}
       {records.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="card p-4 bg-gradient-to-br from-blue-50/50 via-transparent to-transparent dark:from-blue-950/20 border-blue-100 dark:border-blue-900/40">
+          <div className="card p-4 pastel-sky border-subtle">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-gray-500 font-medium">Total Students</span>
-              <Users className="w-4 h-4 text-blue-500" />
+              <span className="text-xs text-ink-secondary font-medium">Total Students</span>
+              <Users className="w-4 h-4 text-primary" />
             </div>
-            <p className="text-2xl font-bold text-gray-900 dark:text-white mt-1">
+            <p className="text-2xl font-bold text-ink mt-1">
               {totalCount}
             </p>
-            <span className="text-[11px] text-gray-400">Enrolled in section</span>
+            <span className="text-[11px] text-ink-muted">Enrolled in section</span>
           </div>
 
-          <div className="card p-4 bg-gradient-to-br from-emerald-50/50 via-transparent to-transparent dark:from-emerald-950/20 border-emerald-100 dark:border-emerald-900/40">
+          <div className="card p-4 bg-surface border-subtle">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-gray-500 font-medium">Present</span>
-              <CheckCircle className="w-4 h-4 text-emerald-500" />
+              <span className="text-xs text-ink-muted font-medium">Present</span>
+              <CheckCircle className="w-4 h-4 text-[var(--status-success-fg)]" />
             </div>
             <div className="flex items-baseline gap-2 mt-1">
-              <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+              <p className="text-2xl font-bold text-[var(--status-success-fg)]">
                 {presentCount}
               </p>
-              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <span className="text-xs font-semibold text-[var(--status-success-fg)]">
                 ({presentPercentage}%)
               </span>
             </div>
-            <div className="w-full bg-emerald-100 dark:bg-emerald-950/60 rounded-full h-1.5 mt-2 overflow-hidden">
+            <div className="w-full pastel-mint rounded-full h-1.5 mt-2 overflow-hidden">
               <div
-                className="bg-emerald-500 h-1.5 rounded-full transition-all duration-500"
+                className="bg-[var(--color-accent-mint)] h-1.5 rounded-full transition-all duration-500"
                 style={{ width: `${presentPercentage}%` }}
               />
             </div>
           </div>
 
-          <div className="card p-4 bg-gradient-to-br from-red-50/50 via-transparent to-transparent dark:from-red-950/20 border-red-100 dark:border-red-900/40">
+          <div className="card p-4 bg-surface border-subtle">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-gray-500 font-medium">Absent</span>
-              <XCircle className="w-4 h-4 text-red-500" />
+              <span className="text-xs text-ink-muted font-medium">Absent</span>
+              <XCircle className="w-4 h-4 text-[var(--status-danger-fg)]" />
             </div>
-            <p className="text-2xl font-bold text-red-600 dark:text-red-400 mt-1">
+            <p className="text-2xl font-bold text-[var(--status-danger-fg)] mt-1">
               {absentCount}
             </p>
-            <span className="text-[11px] text-gray-400">
+            <span className="text-[11px] text-ink-muted">
               {totalCount > 0 ? Math.round((absentCount / totalCount) * 100) : 0}% of class
             </span>
           </div>
 
-          <div className="card p-4 bg-gradient-to-br from-amber-50/50 via-transparent to-transparent dark:from-amber-950/20 border-amber-100 dark:border-amber-900/40">
+          <div className="card p-4 bg-surface border-subtle">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-gray-500 font-medium">On Leave</span>
-              <Clock className="w-4 h-4 text-amber-500" />
+              <span className="text-xs text-ink-muted font-medium">On Leave</span>
+              <Clock className="w-4 h-4 text-[var(--status-warning-fg)]" />
             </div>
-            <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">
+            <p className="text-2xl font-bold text-[var(--status-warning-fg)] mt-1">
               {leaveCount}
             </p>
-            <span className="text-[11px] text-gray-400">
+            <span className="text-[11px] text-ink-muted">
               {totalCount > 0 ? Math.round((leaveCount / totalCount) * 100) : 0}% of class
             </span>
           </div>
@@ -322,20 +322,20 @@ export default function AttendancePage() {
           <LoadingSpinner message="Loading section students..." />
         </div>
       ) : records.length > 0 ? (
-        <div className="card overflow-hidden border border-gray-200 dark:border-gray-800">
+        <div className="card overflow-hidden border border-subtle">
           {/* Header & Quick Search */}
-          <div className="p-4 border-b border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 border-b border-subtle bg-surface-muted flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <h3 className="font-semibold text-gray-900 dark:text-white text-sm">
+              <h3 className="font-semibold text-ink text-sm">
                 Student Attendance List ({filteredRecords.length}/{totalCount})
               </h3>
-              <span className="text-xs text-gray-500 hidden sm:inline">
+              <span className="text-xs text-ink-muted hidden sm:inline">
                 • {formatDate(date)}
               </span>
             </div>
 
             <div className="relative max-w-xs w-full">
-              <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder="Search student or roll no..."
@@ -347,7 +347,7 @@ export default function AttendancePage() {
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-muted hover:text-ink-secondary"
                 >
                   ✕
                 </button>
@@ -358,23 +358,23 @@ export default function AttendancePage() {
           {/* Desktop Table View */}
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[700px]">
-              <thead className="bg-gray-50/80 dark:bg-gray-800/80 border-b border-gray-100 dark:border-gray-800">
+              <thead className="bg-surface-muted border-b border-subtle">
                 <tr>
-                  <th className="text-left p-3.5 font-semibold text-xs text-gray-500 uppercase tracking-wider w-20">
+                  <th className="text-left p-3.5 font-semibold text-xs text-ink-muted uppercase tracking-wider w-20">
                     Roll No
                   </th>
-                  <th className="text-left p-3.5 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                  <th className="text-left p-3.5 font-semibold text-xs text-ink-muted uppercase tracking-wider">
                     Student Details
                   </th>
-                  <th className="text-center p-3.5 font-semibold text-xs text-gray-500 uppercase tracking-wider w-72">
+                  <th className="text-center p-3.5 font-semibold text-xs text-ink-muted uppercase tracking-wider w-72">
                     Attendance Status
                   </th>
-                  <th className="text-left p-3.5 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                  <th className="text-left p-3.5 font-semibold text-xs text-ink-muted uppercase tracking-wider">
                     Remarks / Reason
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+              <tbody className="divide-y divide-[var(--border-subtle)]">
                 {filteredRecords.map((r, index) => {
                   const s = r.student;
                   const isPresent = r.status === 'PRESENT';
@@ -384,29 +384,28 @@ export default function AttendancePage() {
                   return (
                     <tr
                       key={s.id}
-                      className={`transition-colors ${
-                        isAbsent
-                          ? 'bg-red-50/30 dark:bg-red-950/10'
-                          : isLeave
-                          ? 'bg-amber-50/30 dark:bg-amber-950/10'
-                          : 'hover:bg-gray-50/60 dark:hover:bg-gray-800/40'
-                      }`}
+                      className={`transition-colors ${isAbsent
+                        ? 'bg-[var(--status-danger-bg)]'
+                        : isLeave
+                          ? 'bg-[var(--status-warning-bg)]'
+                          : 'hover:bg-surface-hover'
+                        }`}
                     >
                       {/* Roll Number */}
-                      <td className="p-3.5 font-mono font-semibold text-xs text-gray-600 dark:text-gray-300">
+                      <td className="p-3.5 font-mono font-semibold text-xs text-ink-secondary">
                         {s.rollNumber ? (
-                          <span className="px-2 py-1 rounded-md bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300">
+                          <span className="px-2 py-1 rounded-md bg-surface-muted text-ink-secondary">
                             #{s.rollNumber}
                           </span>
                         ) : (
-                          <span className="text-gray-400">#{index + 1}</span>
+                          <span className="text-ink-muted">#{index + 1}</span>
                         )}
                       </td>
 
                       {/* Student Info */}
                       <td className="p-3.5">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full overflow-hidden bg-primary-100 dark:bg-primary-900/50 flex items-center justify-center flex-shrink-0 border border-primary-200 dark:border-primary-800">
+                          <div className="w-9 h-9 rounded-full overflow-hidden pastel-purple flex items-center justify-center flex-shrink-0 border border-subtle">
                             {s.photoPath ? (
                               <img
                                 src={getLocalFileUrl(s.photoPath)}
@@ -414,15 +413,15 @@ export default function AttendancePage() {
                                 className="w-full h-full object-cover"
                               />
                             ) : (
-                              <User className="w-4 h-4 text-primary-600 dark:text-primary-400" />
+                              <User className="w-4 h-4 text-primary" />
                             )}
                           </div>
                           <div>
-                            <p className="font-semibold text-gray-900 dark:text-white text-sm">
+                            <p className="font-semibold text-ink text-sm">
                               {s.name}
                             </p>
                             {s.admissionNumber && (
-                              <span className="font-mono text-[11px] text-gray-400 block">
+                              <span className="font-mono text-[11px] text-ink-muted block">
                                 {s.admissionNumber}
                               </span>
                             )}
@@ -432,16 +431,15 @@ export default function AttendancePage() {
 
                       {/* 3-Way Segmented Toggle Status */}
                       <td className="p-3.5 text-center">
-                        <div className="inline-flex p-1 rounded-xl bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+                        <div className="inline-flex p-1 rounded-xl bg-surface-muted border border-subtle">
                           {/* Present button */}
                           <button
                             type="button"
                             onClick={() => updateStatus(s.id, 'PRESENT')}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
-                              isPresent
-                                ? 'bg-emerald-600 text-white shadow-sm'
-                                : 'text-gray-600 dark:text-gray-400 hover:text-emerald-600 hover:bg-white dark:hover:bg-gray-700'
-                            }`}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${isPresent
+                              ? 'bg-[var(--status-success-bg)] text-[var(--status-success-fg)] ring-1 ring-[var(--status-success-fg)] shadow-sm'
+                              : 'text-ink-secondary hover:text-[var(--status-success-fg)] hover:bg-surface-hover'
+                              }`}
                           >
                             <CheckCircle className="w-3.5 h-3.5" /> Present
                           </button>
@@ -450,11 +448,10 @@ export default function AttendancePage() {
                           <button
                             type="button"
                             onClick={() => updateStatus(s.id, 'ABSENT')}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
-                              isAbsent
-                                ? 'bg-red-600 text-white shadow-sm'
-                                : 'text-gray-600 dark:text-gray-400 hover:text-red-600 hover:bg-white dark:hover:bg-gray-700'
-                            }`}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${isAbsent
+                              ? 'bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] ring-1 ring-[var(--status-danger-fg)] shadow-sm'
+                              : 'text-ink-secondary hover:text-[var(--status-danger-fg)] hover:bg-surface-hover'
+                              }`}
                           >
                             <XCircle className="w-3.5 h-3.5" /> Absent
                           </button>
@@ -463,11 +460,10 @@ export default function AttendancePage() {
                           <button
                             type="button"
                             onClick={() => updateStatus(s.id, 'LEAVE')}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
-                              isLeave
-                                ? 'bg-amber-500 text-white shadow-sm'
-                                : 'text-gray-600 dark:text-gray-400 hover:text-amber-600 hover:bg-white dark:hover:bg-gray-700'
-                            }`}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${isLeave
+                              ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)] ring-1 ring-[var(--status-warning-fg)] shadow-sm'
+                              : 'text-ink-secondary hover:text-[var(--status-warning-fg)] hover:bg-surface-hover'
+                              }`}
                           >
                             <Clock className="w-3.5 h-3.5" /> Leave
                           </button>
@@ -481,7 +477,7 @@ export default function AttendancePage() {
                           placeholder={isAbsent || isLeave ? 'Reason for absence...' : 'Optional remark...'}
                           value={r.remarks || ''}
                           onChange={(e) => updateRemarks(s.id, e.target.value)}
-                          className="input text-xs py-1 px-2.5 w-full max-w-xs placeholder:text-gray-400"
+                          className="input text-xs py-1 px-2.5 w-full max-w-xs placeholder:text-ink-muted"
                         />
                       </td>
                     </tr>
@@ -492,11 +488,11 @@ export default function AttendancePage() {
           </div>
 
           {/* Bottom Sticky Action Bar */}
-          <div className="p-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/40 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <p className="text-xs text-gray-500">
-              Marked <strong className="text-emerald-600">{presentCount} Present</strong>,{' '}
-              <strong className="text-red-600">{absentCount} Absent</strong>,{' '}
-              <strong className="text-amber-600">{leaveCount} Leave</strong> out of{' '}
+          <div className="p-4 border-t border-subtle bg-surface-muted flex flex-col sm:flex-row items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              Marked <strong className="text-[var(--status-success-fg)]">{presentCount} Present</strong>,{' '}
+              <strong className="text-[var(--status-danger-fg)]">{absentCount} Absent</strong>,{' '}
+              <strong className="text-[var(--status-warning-fg)]">{leaveCount} Leave</strong> out of{' '}
               <strong>{totalCount}</strong> students.
             </p>
 
@@ -517,7 +513,7 @@ export default function AttendancePage() {
           />
         </div>
       ) : (
-        <div className="card p-12 text-center text-gray-400 text-sm">
+        <div className="card p-12 text-center text-ink-muted text-sm">
           Please select a Class and Section to take daily attendance.
         </div>
       )}

@@ -38,21 +38,21 @@ export default function NotificationsPage() {
           <div
             key={n.id as string}
             onClick={() => !n.isRead && markRead(n.id as string)}
-            className={`card p-4 flex items-start gap-4 cursor-pointer transition-colors ${!n.isRead ? 'border-primary-200 bg-primary-50/50 dark:bg-primary-900/10' : ''}`}
+            className={`card p-4 flex items-start gap-4 cursor-pointer transition-colors ${!n.isRead ? 'border-subtle bg-primary-soft' : ''}`}
           >
-            <div className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800"><Bell className="w-5 h-5" /></div>
+            <div className="p-2 rounded-lg bg-surface-muted"><Bell className="w-5 h-5" /></div>
             <div className="flex-1">
               <div className="flex items-center gap-2">
                 <h3 className="font-medium">{n.title as string}</h3>
                 <Badge variant={n.type === 'WARNING' ? 'warning' : n.type === 'ERROR' ? 'danger' : 'info'}>{n.type as string}</Badge>
-                {!n.isRead && <span className="w-2 h-2 bg-primary-600 rounded-full" />}
+                {!n.isRead && <span className="w-2 h-2 bg-primary rounded-full" />}
               </div>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{n.message as string}</p>
-              <p className="text-xs text-gray-400 mt-2">{formatDateTime(n.createdAt as string)}</p>
+              <p className="text-sm text-ink-secondary mt-1">{n.message as string}</p>
+              <p className="text-xs text-ink-muted mt-2">{formatDateTime(n.createdAt as string)}</p>
             </div>
           </div>
         ))}
-        {notifications.length === 0 && <p className="text-center text-gray-500 py-8">No notifications</p>}
+        {notifications.length === 0 && <p className="text-center text-ink-muted py-8">No notifications</p>}
       </div>
     </div>
   );

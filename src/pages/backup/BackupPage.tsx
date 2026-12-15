@@ -159,16 +159,16 @@ export default function BackupPage() {
       <PageHeader title="Backup & Local JSON Storage" subtitle="Protect your school data and store all records locally in JSON format" />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-        <div className="card p-6">
+        <div className="card p-5">
           <div className="flex items-center gap-3 mb-4">
-            <div className="p-3 rounded-xl bg-green-100 text-green-600"><Download className="w-6 h-6" /></div>
+            <div className="p-3 rounded-xl pastel-mint"><Download className="w-6 h-6" /></div>
             <div>
               <h3 className="font-semibold">Create Full Backup</h3>
-              <p className="text-sm text-gray-500">Save a complete snapshot as JSON or SQLite (.db)</p>
+              <p className="text-sm text-ink-muted">Save a complete snapshot as JSON or SQLite (.db)</p>
             </div>
           </div>
-          <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-            Creates a timestamped snapshot named <code className="bg-gray-100 dark:bg-gray-800 px-1 rounded">school-backup-YYYY-MM-DD_HH-mm-ss.json</code> or <code className="bg-gray-100 dark:bg-gray-800 px-1 rounded">.db</code>
+          <p className="text-sm text-ink-secondary mb-4">
+            Creates a timestamped snapshot named <code className="bg-surface-muted px-1 rounded">school-backup-YYYY-MM-DD_HH-mm-ss.json</code> or <code className="bg-surface-muted px-1 rounded">.db</code>
           </p>
           <div className="flex flex-wrap gap-2.5">
             <Button onClick={handleJsonBackup} loading={backingUpJson}>
@@ -180,17 +180,17 @@ export default function BackupPage() {
           </div>
         </div>
 
-        <div className="card p-6">
+        <div className="card p-5">
           <div className="flex items-center gap-3 mb-4">
-            <div className="p-3 rounded-xl bg-orange-100 text-orange-600"><Upload className="w-6 h-6" /></div>
+            <div className="p-3 rounded-xl pastel-peach"><Upload className="w-6 h-6" /></div>
             <div>
               <h3 className="font-semibold">Restore Backup</h3>
-              <p className="text-sm text-gray-500">Restore from a JSON (.json) or SQLite (.db) backup file</p>
+              <p className="text-sm text-ink-muted">Restore from a JSON (.json) or SQLite (.db) backup file</p>
             </div>
           </div>
-          <div className="flex items-start gap-2 p-3 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg mb-4">
-            <AlertTriangle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
-            <p className="text-sm text-yellow-800 dark:text-yellow-300">A safety backup will be created before restoring.</p>
+          <div className="flex items-start gap-2 p-3 bg-[var(--status-warning-bg)] rounded-lg mb-4">
+            <AlertTriangle className="w-5 h-5 text-[var(--status-warning-fg)] flex-shrink-0 mt-0.5" />
+            <p className="text-sm text-[var(--status-warning-fg)]">A safety backup will be created before restoring.</p>
           </div>
           <Button variant="secondary" onClick={handleSelectRestore}><Upload className="w-4 h-4" /> Select Backup File (.json / .db)</Button>
         </div>
@@ -200,10 +200,10 @@ export default function BackupPage() {
         <div className="card p-5 mb-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
             <div className="flex items-center gap-2.5">
-              <HardDrive className="w-5 h-5 text-primary-600" />
+              <HardDrive className="w-5 h-5 text-primary" />
               <div>
                 <h3 className="font-semibold">Local Device Storage Locations</h3>
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-ink-muted">
                   All students, teachers, classes, admissions, fees &amp; payments, attendance, exams, results, settings, users, and audit logs are automatically synced to local JSON files.
                 </p>
               </div>
@@ -219,17 +219,17 @@ export default function BackupPage() {
             </Button>
           </div>
           <div className="space-y-2.5">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3 rounded-lg bg-primary-50/50 dark:bg-primary-950/20 border border-primary-200/70 dark:border-primary-800/40">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3 rounded-lg bg-primary-soft border border-subtle">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <p className="text-xs font-semibold text-primary-700 dark:text-primary-300">
+                  <p className="text-xs font-semibold text-primary">
                     Local JSON Data Folder (All App Data in JSON)
                   </p>
-                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 dark:bg-primary-900/60 dark:text-primary-300">
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded pastel-purple">
                     {storageInfo.isCustomLocalDataPath ? 'Custom Folder' : 'Default'}
                   </span>
                 </div>
-                <p className="text-xs font-mono text-gray-800 dark:text-gray-200 truncate mt-0.5" title={storageInfo.localDataPath}>
+                <p className="text-xs font-mono text-ink truncate mt-0.5" title={storageInfo.localDataPath}>
                   {storageInfo.localDataPath}
                 </p>
               </div>
@@ -269,11 +269,11 @@ export default function BackupPage() {
             ].map((item) => (
               <div
                 key={item.label}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-800"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg bg-surface-muted border border-subtle"
               >
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{item.label}</p>
-                  <p className="text-xs font-mono text-gray-800 dark:text-gray-200 truncate" title={item.path}>
+                  <p className="text-xs font-medium text-ink-muted">{item.label}</p>
+                  <p className="text-xs font-mono text-ink truncate" title={item.path}>
                     {item.path}
                   </p>
                 </div>
@@ -294,13 +294,13 @@ export default function BackupPage() {
       <div className="card p-5">
         <h3 className="font-semibold mb-4">Recent Backup Activity</h3>
         {loading ? <LoadingSpinner /> : auditLogs.length === 0 ? (
-          <p className="text-sm text-gray-500">No backup activity yet</p>
+          <p className="text-sm text-ink-muted">No backup activity yet</p>
         ) : (
           <div className="space-y-2">
             {auditLogs.map(log => (
-              <div key={log.id as string} className="flex justify-between py-2 border-b border-gray-100 dark:border-gray-800 text-sm">
+              <div key={log.id as string} className="flex justify-between py-2 border-b border-subtle text-sm">
                 <span>{log.details as string}</span>
-                <span className="text-gray-500">{formatDateTime(log.createdAt as string)}</span>
+                <span className="text-ink-muted">{formatDateTime(log.createdAt as string)}</span>
               </div>
             ))}
           </div>

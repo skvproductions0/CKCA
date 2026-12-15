@@ -92,40 +92,40 @@ export function DocumentPreviewModal({ doc, onClose }: DocumentPreviewModalProps
       {doc && (
         <div className="space-y-4">
           {loading ? (
-            <div className="flex flex-col items-center justify-center py-14 text-gray-500 gap-2">
-              <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
+            <div className="flex flex-col items-center justify-center py-14 text-ink-muted gap-2">
+              <Loader2 className="w-6 h-6 animate-spin text-primary" />
               <p className="text-sm">Loading document from local storage...</p>
             </div>
           ) : resolvedUrl ? (
             isImageDoc(doc.name, resolvedUrl) ? (
-              <div className="flex justify-center bg-gray-100 dark:bg-gray-900 rounded-lg p-3 max-h-[65vh] overflow-auto">
+              <div className="flex justify-center bg-surface-muted border border-subtle rounded-xl p-3 max-h-[65vh] overflow-auto">
                 <img
                   src={resolvedUrl}
                   alt={doc.name}
-                  className="max-w-full max-h-[60vh] object-contain rounded"
+                  className="max-w-full max-h-[60vh] object-contain rounded-lg"
                 />
               </div>
             ) : isPdfDoc(doc.name, resolvedUrl) ? (
-              <div className="w-full h-[65vh] bg-gray-100 dark:bg-gray-900 rounded-lg overflow-hidden">
+              <div className="w-full h-[65vh] bg-surface-muted border border-subtle rounded-xl overflow-hidden">
                 <embed src={resolvedUrl} type="application/pdf" className="w-full h-full" />
               </div>
             ) : (
-              <div className="text-center py-10 text-gray-500">
-                <FileText className="w-12 h-12 mx-auto mb-2 text-gray-400" />
-                <p className="font-medium text-gray-700 dark:text-gray-300">{doc.name}</p>
+              <div className="text-center py-10 text-ink-muted">
+                <FileText className="w-12 h-12 mx-auto mb-2 text-ink-muted" />
+                <p className="font-semibold text-ink">{doc.name}</p>
                 <p className="text-xs mt-1">
                   Preview not available for this file format. Download or open it with your system app.
                 </p>
               </div>
             )
           ) : (
-            <div className="text-center py-10 text-gray-500">
-              <FileText className="w-12 h-12 mx-auto mb-2 text-gray-400" />
+            <div className="text-center py-10 text-ink-muted">
+              <FileText className="w-12 h-12 mx-auto mb-2 text-ink-muted" />
               <p className="text-sm">Document file could not be loaded from disk.</p>
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-gray-200 dark:border-gray-700">
+          <div className="flex justify-end gap-2 pt-3 border-t border-subtle">
             {isLocalPath && (
               <Button variant="secondary" onClick={handleOpenExternal}>
                 <ExternalLink className="w-4 h-4" /> Open in Default App
@@ -135,7 +135,7 @@ export function DocumentPreviewModal({ doc, onClose }: DocumentPreviewModalProps
               <a
                 href={resolvedUrl}
                 download={doc.name}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-primary-600 text-white hover:bg-primary-700 transition-colors"
+                className="btn-primary"
               >
                 <Download className="w-4 h-4" /> Download
               </a>

@@ -146,7 +146,7 @@ export default function DeletedTeachersPage() {
       {/* ── Search Bar ─────────────────────────────────────────────────────── */}
       <div className="card p-4">
         <div className="relative max-w-md">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
           <input
             className="input pl-10 w-full"
             placeholder="Search deleted teachers by name, employee ID, phone, or subject..."
@@ -159,7 +159,7 @@ export default function DeletedTeachersPage() {
           {search && (
             <button
               onClick={() => setSearch('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-muted hover:text-ink-secondary"
             >
               Clear
             </button>
@@ -191,37 +191,37 @@ export default function DeletedTeachersPage() {
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm min-w-[760px]">
-                <thead className="bg-gray-50 dark:bg-gray-800/80 border-b border-gray-100 dark:border-gray-800">
+                <thead className="bg-surface-muted border-b border-subtle">
                   <tr>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4 font-semibold text-xs text-ink-muted uppercase tracking-wider">
                       Teacher & Emp ID
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4 font-semibold text-xs text-ink-muted uppercase tracking-wider">
                       Subject / Department
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4 font-semibold text-xs text-ink-muted uppercase tracking-wider">
                       Qualification
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4 font-semibold text-xs text-ink-muted uppercase tracking-wider">
                       Contact
                     </th>
-                    <th className="text-left p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-left p-4 font-semibold text-xs text-ink-muted uppercase tracking-wider">
                       Deleted At
                     </th>
-                    <th className="text-right p-4 font-semibold text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="text-right p-4 font-semibold text-xs text-ink-muted uppercase tracking-wider">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                <tbody className="divide-y divide-[var(--border-subtle)]">
                   {teachers.map((t) => (
                     <tr
                       key={t.id}
-                      className="hover:bg-gray-50/80 dark:hover:bg-gray-800/50 transition-colors"
+                      className="hover:bg-surface-hover transition-colors"
                     >
                       <td className="p-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full overflow-hidden bg-gray-100 dark:bg-gray-800 flex items-center justify-center flex-shrink-0 border border-gray-200 dark:border-gray-700">
+                          <div className="w-10 h-10 rounded-full overflow-hidden bg-surface-muted flex items-center justify-center flex-shrink-0 border border-subtle">
                             {t.photoPath ? (
                               <img
                                 src={getLocalFileUrl(t.photoPath)}
@@ -229,45 +229,45 @@ export default function DeletedTeachersPage() {
                                 className="w-full h-full object-cover grayscale"
                               />
                             ) : (
-                              <User className="w-5 h-5 text-gray-400" />
+                              <User className="w-5 h-5 text-ink-muted" />
                             )}
                           </div>
                           <div>
-                            <p className="font-semibold text-gray-900 dark:text-white line-through decoration-gray-400">
+                            <p className="font-semibold text-ink line-through decoration-gray-400">
                               {t.name}
                             </p>
-                            <span className="font-mono text-xs text-gray-400">{t.employeeId}</span>
+                            <span className="font-mono text-xs text-ink-muted">{t.employeeId}</span>
                           </div>
                         </div>
                       </td>
-                      <td className="p-4 text-gray-600 dark:text-gray-300">
+                      <td className="p-4 text-ink-secondary">
                         {t.subject || '-'}
                       </td>
-                      <td className="p-4 text-gray-600 dark:text-gray-300">
+                      <td className="p-4 text-ink-secondary">
                         {t.qualification ? (
-                          <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 font-medium">
+                          <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-surface-muted text-ink-secondary font-medium">
                             <GraduationCap className="w-3 h-3" /> {t.qualification}
                           </span>
                         ) : (
                           '-'
                         )}
                       </td>
-                      <td className="p-4 text-gray-600 dark:text-gray-300">
+                      <td className="p-4 text-ink-secondary">
                         <div className="space-y-0.5 text-xs">
                           {t.phone && (
-                            <p className="flex items-center gap-1 text-gray-700 dark:text-gray-300">
-                              <Phone className="w-3 h-3 text-gray-400" /> {t.phone}
+                            <p className="flex items-center gap-1 text-ink-secondary">
+                              <Phone className="w-3 h-3 text-ink-muted" /> {t.phone}
                             </p>
                           )}
                           {t.email && (
-                            <p className="flex items-center gap-1 text-gray-500">
-                              <Mail className="w-3 h-3 text-gray-400" /> {t.email}
+                            <p className="flex items-center gap-1 text-ink-muted">
+                              <Mail className="w-3 h-3 text-ink-muted" /> {t.email}
                             </p>
                           )}
-                          {!t.phone && !t.email && <span className="text-gray-400">-</span>}
+                          {!t.phone && !t.email && <span className="text-ink-muted">-</span>}
                         </div>
                       </td>
-                      <td className="p-4 text-xs text-gray-500">
+                      <td className="p-4 text-xs text-ink-muted">
                         {t.deletedAt ? formatDateTime(t.deletedAt) : 'Archived'}
                       </td>
                       <td className="p-4 text-right">
@@ -277,7 +277,7 @@ export default function DeletedTeachersPage() {
                             variant="secondary"
                             onClick={() => handleRestore(t)}
                             loading={restoringId === t.id}
-                            className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800"
+                            className="flex items-center gap-1 text-xs text-[var(--status-success-fg)] hover:bg-[var(--status-success-bg)] border-subtle"
                           >
                             <RotateCcw className="w-3.5 h-3.5" /> Restore
                           </Button>
@@ -298,7 +298,7 @@ export default function DeletedTeachersPage() {
             </div>
 
             {totalPages > 1 && (
-              <div className="p-4 border-t border-gray-100 dark:border-gray-800">
+              <div className="p-4 border-t border-subtle">
                 <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
               </div>
             )}

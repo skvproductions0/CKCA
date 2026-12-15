@@ -124,11 +124,11 @@ export default function DeletedStudentsPage() {
       />
 
       {/* Info banner */}
-      <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl p-4 mb-6 flex items-start gap-3">
-        <Archive className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
-        <div className="text-sm text-amber-800 dark:text-amber-300">
+      <div className="bg-[var(--status-warning-bg)] border border-subtle rounded-xl p-4 mb-6 flex items-start gap-3">
+        <Archive className="w-5 h-5 text-[var(--status-warning-fg)] flex-shrink-0 mt-0.5" />
+        <div className="text-sm text-[var(--status-warning-fg)]">
           <p className="font-semibold">Soft-Delete Protection</p>
-          <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
+          <p className="text-xs text-[var(--status-warning-fg)] mt-0.5">
             Students deleted from the main list are saved here. You can restore a student anytime with all their fee history, attendance, and exam records intact.
           </p>
         </div>
@@ -138,7 +138,7 @@ export default function DeletedStudentsPage() {
       <div className="card p-4 mb-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
           <div className="sm:col-span-2 relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
             <input
               className="input pl-10"
               placeholder="Search deleted by name, admission no, phone..."
@@ -153,8 +153,8 @@ export default function DeletedStudentsPage() {
             onChange={e => { setClassFilter(e.target.value); setPage(1); }}
           />
           <div className="flex items-center justify-end">
-            <span className="text-xs text-gray-500 font-medium">
-              Total in Bin: <strong className="text-gray-900 dark:text-white">{totalCount}</strong>
+            <span className="text-xs text-ink-muted font-medium">
+              Total in Bin: <strong className="text-ink">{totalCount}</strong>
             </span>
           </div>
         </div>
@@ -168,7 +168,7 @@ export default function DeletedStudentsPage() {
           <EmptyState
             title="Recycle Bin is empty"
             description="There are no deleted students in the Recycle Bin."
-            icon={<Archive className="w-12 h-12 text-gray-400" />}
+            icon={<Archive className="w-12 h-12 text-ink-muted" />}
             action={
               <Button variant="secondary" onClick={() => navigate('/students')}>
                 <ArrowLeft className="w-4 h-4" /> Go to Students
@@ -179,7 +179,7 @@ export default function DeletedStudentsPage() {
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-300">
+                <thead className="table-head">
                   <tr>
                     <th className="text-left p-4 font-medium">Admission No</th>
                     <th className="text-left p-4 font-medium">Student</th>
@@ -193,14 +193,14 @@ export default function DeletedStudentsPage() {
                   {students.map((student) => (
                     <tr
                       key={student.id}
-                      className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50"
+                      className="table-row"
                     >
-                      <td className="p-4 font-mono text-xs text-gray-500">
+                      <td className="p-4 font-mono text-xs text-ink-muted">
                         {student.admissionNumber}
                       </td>
                       <td className="p-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full overflow-hidden bg-gray-100 dark:bg-gray-800 flex-shrink-0 flex items-center justify-center border border-gray-200 dark:border-gray-700">
+                          <div className="w-9 h-9 rounded-full overflow-hidden bg-surface-muted flex-shrink-0 flex items-center justify-center border border-subtle">
                             {student.photoPath ? (
                               <img
                                 src={getLocalFileUrl(student.photoPath)}
@@ -209,16 +209,16 @@ export default function DeletedStudentsPage() {
                                 onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
                               />
                             ) : (
-                              <span className="text-xs font-bold text-gray-600 dark:text-gray-300">
+                              <span className="text-xs font-bold text-ink-secondary">
                                 {student.name.charAt(0)}
                               </span>
                             )}
                           </div>
                           <div>
-                            <p className="font-semibold text-gray-900 dark:text-white">
+                            <p className="font-semibold text-ink">
                               {student.name}
                             </p>
-                            <p className="text-xs text-gray-500">{student.fatherName || 'No parent name'}</p>
+                            <p className="text-xs text-ink-muted">{student.fatherName || 'No parent name'}</p>
                           </div>
                         </div>
                       </td>
@@ -229,11 +229,11 @@ export default function DeletedStudentsPage() {
                           '-'
                         )}
                       </td>
-                      <td className="p-4 text-gray-600 dark:text-gray-400">
+                      <td className="p-4 text-ink-secondary">
                         {student.phone || student.fatherMobile || '-'}
                       </td>
                       <td className="p-4">
-                        <span className="text-xs text-gray-500">
+                        <span className="text-xs text-ink-muted">
                           {student.deletedAt ? formatDateTime(student.deletedAt) : 'Recently deleted'}
                         </span>
                       </td>
@@ -244,7 +244,7 @@ export default function DeletedStudentsPage() {
                             size="sm"
                             onClick={() => handleRestore(student)}
                             disabled={restoringId === student.id}
-                            className="text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800"
+                            className="text-[var(--status-success-fg)] hover:bg-[var(--status-success-bg)] border-subtle"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                             {restoringId === student.id ? 'Restoring...' : 'Restore'}
@@ -265,7 +265,7 @@ export default function DeletedStudentsPage() {
               </table>
             </div>
 
-            <div className="p-4 border-t border-gray-100 dark:border-gray-800">
+            <div className="p-4 border-t border-subtle">
               <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
             </div>
           </>

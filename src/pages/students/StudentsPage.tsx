@@ -3,11 +3,11 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Search, MoreVertical, Eye, Trash2, Users, Archive } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
-import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination } from '../../components/ui/Common';
+import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination, NameAvatar, TableCheckbox } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { Select } from '../../components/ui/Select';
 import { TypeConfirmDialog } from '../../components/ui/Modal';
-import { formatCurrency, apiCall, getLocalFileUrl } from '../../utils/helpers';
+import { formatCurrency, apiCall } from '../../utils/helpers';
 import { Student } from '../../types';
 
 /* ── 3-dot action menu per row ─────────────────────────────────────────── */
@@ -30,25 +30,25 @@ function RowMenu({ onView, onDelete }: {
     <div className="relative" ref={ref}>
       <button
         onClick={e => { e.stopPropagation(); setOpen(v => !v); }}
-        className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+        className="p-1.5 rounded-lg hover:bg-surface-hover transition-colors"
         title="Actions"
       >
-        <MoreVertical className="w-4 h-4 text-gray-500" />
+        <MoreVertical className="w-4 h-4 text-ink-muted" />
       </button>
 
       {open && (
-        <div className="absolute right-0 top-8 z-30 w-40 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl py-1 animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="absolute right-0 top-8 z-30 w-40 bg-surface border border-subtle rounded-xl shadow-xl py-1 animate-in fade-in slide-in-from-top-2 duration-150">
           <button
             onClick={() => { setOpen(false); onView(); }}
-            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm text-ink-secondary hover:bg-surface-hover transition-colors"
           >
-            <Eye className="w-3.5 h-3.5 text-blue-500" />
+            <Eye className="w-3.5 h-3.5 text-primary" />
             View Details
           </button>
-          <div className="h-px bg-gray-100 dark:bg-gray-700 mx-2 my-0.5" />
+          <div className="h-px bg-surface-muted mx-2 my-0.5" />
           <button
             onClick={() => { setOpen(false); onDelete(); }}
-            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
             Delete
@@ -77,6 +77,12 @@ export default function StudentsPage() {
   const [deleteStudent, setDeleteStudent] = useState<Student | null>(null);
   const [permanentDeleteMode, setPermanentDeleteMode] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const toggleSelect = (rowId: string) =>
+    setSelectedIds((prev) => (prev.includes(rowId) ? prev.filter((x) => x !== rowId) : [...prev, rowId]));
+  const toggleSelectAll = () =>
+    setSelectedIds(selectedIds.length === students.length && students.length > 0 ? [] : students.map((s) => s.id));
 
   useEffect(() => { loadClasses(); }, []);
   useEffect(() => { loadStudents(); }, [search, classFilter, feeFilter, statusFilter, page, academicYear?.id]);
@@ -152,7 +158,7 @@ export default function StudentsPage() {
         actions={
           <div className="flex items-center gap-2">
             <Button variant="secondary" onClick={() => navigate('/students/deleted')}>
-              <Archive className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              <Archive className="w-4 h-4 text-[var(--status-warning-fg)]" />
               Recycle Bin
             </Button>
             <Button onClick={() => navigate('/students/add')}>
@@ -165,7 +171,7 @@ export default function StudentsPage() {
       <div className="card p-4 mb-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
           <div className="sm:col-span-2 relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
             <input
               className="input pl-10"
               placeholder="Search by name, admission no, phone..."
@@ -196,58 +202,69 @@ export default function StudentsPage() {
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-800">
+                <thead className="table-head">
                   <tr>
-                    <th className="text-left p-4 font-medium">Admission No</th>
-                    <th className="text-left p-4 font-medium">Student</th>
-                    <th className="text-left p-4 font-medium">Class</th>
-                    <th className="text-left p-4 font-medium">Section</th>
-                    <th className="text-left p-4 font-medium">Phone</th>
-                    <th className="text-left p-4 font-medium">Fees</th>
-                    <th className="text-left p-4 font-medium">Status</th>
-                    <th className="text-right p-4 font-medium">Actions</th>
+                    <th className="w-11 p-4">
+                      <TableCheckbox
+                        checked={students.length > 0 && selectedIds.length === students.length}
+                        onChange={toggleSelectAll}
+                        ariaLabel="Select all students"
+                      />
+                    </th>
+                    <th className="text-left p-4 font-semibold">Admission No</th>
+                    <th className="text-left p-4 font-semibold">Student</th>
+                    <th className="text-left p-4 font-semibold">Class</th>
+                    <th className="text-left p-4 font-semibold">Section</th>
+                    <th className="text-left p-4 font-semibold">Phone</th>
+                    <th className="text-left p-4 font-semibold">Fees</th>
+                    <th className="text-left p-4 font-semibold">Status</th>
+                    <th className="text-right p-4 font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {students.map(student => (
-                    <tr key={student.id} className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50">
-                      <td className="p-4 font-mono text-xs">{student.admissionNumber}</td>
-                      <td className="p-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full overflow-hidden bg-primary-100 dark:bg-primary-900/50 flex-shrink-0 flex items-center justify-center border border-primary-200 dark:border-primary-800">
-                            {student.photoPath ? (
-                              <img src={getLocalFileUrl(student.photoPath)} alt={student.name} className="w-full h-full object-cover" onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }} />
-                            ) : (
-                              <span className="text-xs font-bold text-primary-700 dark:text-primary-300">{student.name.charAt(0)}</span>
-                            )}
-                          </div>
-                          <div>
-                            <p className="font-medium">{student.name}</p>
-                            <p className="text-xs text-gray-500">{student.fatherName}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="p-4">{student.class?.name ? `Class ${student.class.name}` : '-'}</td>
-                      <td className="p-4">{student.section?.name || '-'}</td>
-                      <td className="p-4">{student.phone || '-'}</td>
-                      <td className="p-4">
-                        {(student.pendingFeePaise || 0) > 0 ? (
-                          <Badge variant="warning">{formatCurrency(student.pendingFeePaise || 0)} due</Badge>
-                        ) : (
-                          <Badge variant="success">Paid</Badge>
-                        )}
-                      </td>
-                      <td className="p-4">{renderStatusBadge(student.status)}</td>
-                      <td className="p-4">
-                        <div className="flex items-center justify-end">
-                          <RowMenu
-                            onView={() => navigate(`/students/${student.id}`)}
-                            onDelete={() => setDeleteStudent(student)}
+                  {students.map((student) => {
+                    const isSelected = selectedIds.includes(student.id);
+                    return (
+                      <tr key={student.id} className={`table-row ${isSelected ? 'table-row-selected' : ''}`}>
+                        <td className="p-4">
+                          <TableCheckbox
+                            checked={isSelected}
+                            onChange={() => toggleSelect(student.id)}
+                            ariaLabel={`Select ${student.name}`}
                           />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="p-4 font-mono text-xs text-ink-secondary">{student.admissionNumber}</td>
+                        <td className="p-4">
+                          <div className="flex items-center gap-3">
+                            <NameAvatar name={student.name} photoPath={student.photoPath} tone="purple" />
+                            <div>
+                              <p className="font-semibold text-ink">{student.name}</p>
+                              <p className="text-xs text-ink-muted">{student.fatherName}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="p-4">{student.class?.name ? `Class ${student.class.name}` : '-'}</td>
+                        <td className="p-4">{student.section?.name || '-'}</td>
+                        <td className="p-4">{student.phone || '-'}</td>
+                        <td className="p-4">
+                          {(student.pendingFeePaise || 0) > 0 ? (
+                            <Badge variant="warning">{formatCurrency(student.pendingFeePaise || 0)} due</Badge>
+                          ) : (
+                            <Badge variant="success">Paid</Badge>
+                          )}
+                        </td>
+                        <td className="p-4">{renderStatusBadge(student.status)}</td>
+                        <td className="p-4">
+                          <div className="flex items-center justify-end">
+                            <RowMenu
+                              onView={() => navigate(`/students/${student.id}`)}
+                              onDelete={() => setDeleteStudent(student)}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -271,14 +288,14 @@ export default function StudentsPage() {
         confirmText={permanentDeleteMode ? 'Delete All Data Permanently' : 'Move to Recycle Bin'}
         loading={deleting}
       >
-        <label className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/40 text-xs cursor-pointer">
+        <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[var(--status-danger-bg)] border border-subtle text-xs cursor-pointer">
           <input
             type="checkbox"
             checked={permanentDeleteMode}
             onChange={(e) => setPermanentDeleteMode(e.target.checked)}
-            className="mt-0.5 rounded border-gray-300 text-red-600 focus:ring-red-500"
+            className="mt-0.5 rounded border-subtle text-[var(--status-danger-fg)] focus:ring-[var(--status-danger-fg)]"
           />
-          <span className="text-red-800 dark:text-red-300">
+          <span className="text-[var(--status-danger-fg)]">
             <strong>Permanently delete all linked data</strong> (fees, payments, attendance, results, admissions, documents). Uncheck to move to Recycle Bin instead.
           </span>
         </label>

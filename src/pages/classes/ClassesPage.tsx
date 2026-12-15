@@ -31,7 +31,7 @@ function StudentAvatar({ name, photoPath }: { name: string; photoPath?: string |
   }
 
   return (
-    <span className="text-xs font-bold text-primary-700 dark:text-primary-300">
+    <span className="text-xs font-bold text-primary">
       {name.charAt(0).toUpperCase()}
     </span>
   );
@@ -215,11 +215,11 @@ export default function ClassesPage() {
             <div key={cls.id} className="card p-5 flex flex-col">
               <div className="flex items-center justify-between mb-4">
                 <div>
-                  <h3 className="text-lg font-bold">{formatClassTitle(cls.name)}</h3>
+                  <h3 className="text-lg font-semibold">{formatClassTitle(cls.name)}</h3>
                   <button
                     type="button"
                     onClick={() => openClassStudentsModal(cls, 'ALL')}
-                    className="text-sm text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1.5 mt-0.5 font-medium"
+                    className="text-sm text-primary hover:underline flex items-center gap-1.5 mt-0.5 font-medium"
                     title="Click to view students in this class"
                   >
                     <Users className="w-3.5 h-3.5" />
@@ -230,7 +230,7 @@ export default function ClassesPage() {
                     <button
                       type="button"
                       onClick={() => openClassStudentsModal(cls, 'UNASSIGNED')}
-                      className="text-xs text-amber-600 dark:text-amber-400 hover:underline mt-0.5 block"
+                      className="text-xs text-[var(--status-warning-fg)] hover:underline mt-0.5 block"
                     >
                       {noSectionCount} without section
                     </button>
@@ -240,21 +240,21 @@ export default function ClassesPage() {
                   <Badge variant={cls.isActive ? 'success' : 'gray'}>{cls.isActive ? 'Active' : 'Inactive'}</Badge>
                   <button
                     onClick={() => openClassStudentsModal(cls, 'ALL')}
-                    className="p-1 text-gray-400 hover:text-primary-600 rounded"
+                    className="p-1 text-ink-muted hover:text-primary rounded"
                     title="View Students"
                   >
                     <Eye className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => setEditClass({ id: cls.id, name: cls.name, numericOrder: cls.numericOrder })}
-                    className="p-1 text-gray-400 hover:text-primary-600 rounded"
+                    className="p-1 text-ink-muted hover:text-primary rounded"
                     title="Edit Class"
                   >
                     <Edit className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => setDeleteId({ type: 'class', id: cls.id })}
-                    className="p-1 text-gray-400 hover:text-red-500 rounded"
+                    className="p-1 text-ink-muted hover:text-[var(--status-danger-fg)] rounded"
                     title="Delete Class"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -267,34 +267,34 @@ export default function ClassesPage() {
                   <div
                     key={sec.id}
                     onClick={() => openClassStudentsModal(cls, sec.id)}
-                    className="flex items-center justify-between p-2.5 bg-gray-50 dark:bg-gray-800 hover:bg-primary-50/60 dark:hover:bg-gray-700/70 rounded-lg cursor-pointer transition-colors"
+                    className="flex items-center justify-between p-2.5 bg-surface-muted text-ink hover:bg-surface-hover rounded-lg cursor-pointer transition-colors"
                     title={`Click to view students in Section ${sec.name}`}
                   >
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-medium">Section {sec.name}</span>
-                        <span className="text-xs text-primary-600 dark:text-primary-400 font-medium">
+                        <span className="text-xs text-primary font-medium">
                           ({sec._count?.students || 0} students)
                         </span>
                       </div>
-                      {sec.classTeacher && <p className="text-xs text-gray-400">Teacher: {sec.classTeacher.name}</p>}
+                      {sec.classTeacher && <p className="text-xs text-ink-muted">Teacher: {sec.classTeacher.name}</p>}
                     </div>
                     <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => openClassStudentsModal(cls, sec.id)}
-                        className="p-1 text-gray-400 hover:text-primary-600 rounded"
+                        className="p-1 text-ink-muted hover:text-primary rounded"
                         title="View Section Students"
                       >
                         <Eye className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => setEditSection({ id: sec.id, name: sec.name, classTeacherId: sec.classTeacherId || '' })}
-                        className="p-1 text-gray-400 hover:text-primary-600 rounded"
+                        className="p-1 text-ink-muted hover:text-primary rounded"
                         title="Edit Section"
                       >
                         <Edit className="w-3 h-3" />
                       </button>
-                      <button onClick={() => setDeleteId({ type: 'section', id: sec.id })} className="p-1 text-red-500 hover:bg-red-50 rounded"><Trash2 className="w-3 h-3" /></button>
+                      <button onClick={() => setDeleteId({ type: 'section', id: sec.id })} className="p-1 text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] rounded"><Trash2 className="w-3 h-3" /></button>
                     </div>
                   </div>
                 ))}
@@ -390,7 +390,7 @@ export default function ClassesPage() {
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
                 <input
                   className="input pl-9 w-full"
                   placeholder="Search student by name, admission no, roll no, phone..."
@@ -420,8 +420,8 @@ export default function ClassesPage() {
                 onClick={() => setSelectedSectionFilter('ALL')}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                   selectedSectionFilter === 'ALL'
-                    ? 'bg-primary-600 text-white'
-                    : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+                    ? 'bg-primary text-white'
+                    : 'bg-surface-muted text-ink-secondary hover:bg-surface-hover'
                 }`}
               >
                 All Sections ({classStudents.length})
@@ -435,8 +435,8 @@ export default function ClassesPage() {
                     onClick={() => setSelectedSectionFilter(sec.id)}
                     className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                       selectedSectionFilter === sec.id
-                        ? 'bg-primary-600 text-white'
-                        : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+                        ? 'bg-primary text-white'
+                        : 'bg-surface-muted text-ink-secondary hover:bg-surface-hover'
                     }`}
                   >
                     Section {sec.name} ({count})
@@ -449,8 +449,8 @@ export default function ClassesPage() {
                   onClick={() => setSelectedSectionFilter('UNASSIGNED')}
                   className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                     selectedSectionFilter === 'UNASSIGNED'
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100'
+                      ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)] ring-1 ring-[var(--status-warning-fg)]'
+                      : 'bg-surface-muted text-[var(--status-warning-fg)] hover:bg-surface-hover'
                   }`}
                 >
                   No Section ({unassignedCount})
@@ -461,13 +461,13 @@ export default function ClassesPage() {
             {studentsLoading ? (
               <LoadingSpinner message="Loading students..." />
             ) : filteredModalStudents.length === 0 ? (
-              <div className="text-center py-10 text-sm text-gray-500 bg-gray-50 dark:bg-gray-800/40 rounded-xl">
+              <div className="text-center py-10 text-sm text-ink-muted bg-surface-muted rounded-xl">
                 No students found in this filter.
               </div>
             ) : (
-              <div className="max-h-[55vh] overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-xl">
+              <div className="max-h-[55vh] overflow-y-auto border border-subtle rounded-xl">
                 <table className="w-full text-sm">
-                  <thead className="bg-gray-50 dark:bg-gray-800 sticky top-0 z-10">
+                  <thead className="table-head sticky top-0 z-10">
                     <tr>
                       <th className="text-left p-3 font-medium">Student</th>
                       <th className="text-left p-3 font-medium">Adm No / Roll</th>
@@ -481,16 +481,16 @@ export default function ClassesPage() {
                     {filteredModalStudents.map((s) => (
                       <tr
                         key={s.id}
-                        className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50"
+                        className="table-row"
                       >
                         <td className="p-3">
                           <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-full overflow-hidden bg-primary-100 dark:bg-primary-900/50 flex-shrink-0 flex items-center justify-center border border-primary-200 dark:border-primary-800">
+                            <div className="w-8 h-8 rounded-full overflow-hidden pastel-purple flex-shrink-0 flex items-center justify-center border border-subtle">
                               <StudentAvatar name={s.name} photoPath={s.photoPath} />
                             </div>
                             <div>
-                              <p className="font-medium text-gray-900 dark:text-white">{s.name}</p>
-                              <p className="text-xs text-gray-500">
+                              <p className="font-medium text-ink">{s.name}</p>
+                              <p className="text-xs text-ink-muted">
                                 {s.fatherName ? `S/D/o ${s.fatherName}` : s.phone || '-'}
                               </p>
                             </div>
@@ -498,7 +498,7 @@ export default function ClassesPage() {
                         </td>
                         <td className="p-3">
                           <p className="font-mono text-xs">{s.admissionNumber}</p>
-                          <p className="text-xs text-gray-500">
+                          <p className="text-xs text-ink-muted">
                             {s.rollNumber ? `Roll ${s.rollNumber}` : '-'}
                           </p>
                         </td>
@@ -538,7 +538,7 @@ export default function ClassesPage() {
               </div>
             )}
 
-            <div className="flex justify-between items-center pt-2 border-t border-gray-200 dark:border-gray-700">
+            <div className="flex justify-between items-center pt-2 border-t border-subtle">
               <Button
                 variant="secondary"
                 size="sm"

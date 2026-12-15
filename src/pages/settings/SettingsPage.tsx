@@ -402,12 +402,12 @@ export default function SettingsPage() {
     <div>
       <PageHeader title="Settings" subtitle="Configure school, academic years, and system settings" />
 
-      <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex gap-1 mb-6 border-b border-subtle">
         {tabs.map(tab => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === tab.id ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500'}`}
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab === tab.id ? 'border-[var(--color-primary)] text-primary' : 'border-transparent text-ink-muted'}`}
           >
             {tab.label}
           </button>
@@ -415,7 +415,7 @@ export default function SettingsPage() {
       </div>
 
       {activeTab === 'school' && (
-        <div className="card p-6 max-w-2xl space-y-4">
+        <div className="card p-5 max-w-2xl space-y-4">
           <Input label="School Name" value={form.schoolName} onChange={e => setForm({ ...form, schoolName: e.target.value })} />
           <Input label="Address" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} />
           <div className="grid grid-cols-2 gap-4">
@@ -434,7 +434,7 @@ export default function SettingsPage() {
       {activeTab === 'academicYears' && (
         <div className="space-y-4">
           <div className="flex justify-between items-center flex-wrap gap-2">
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-ink-muted">
               Manage academic sessions for student admissions, classes, examinations, and fee collection.
             </p>
             <div className="flex items-center gap-2">
@@ -451,7 +451,7 @@ export default function SettingsPage() {
 
           <div className="card overflow-hidden">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-800">
+              <thead className="table-head">
                 <tr>
                   <th className="text-left p-4">Academic Year</th>
                   <th className="text-left p-4">Start Date</th>
@@ -462,12 +462,12 @@ export default function SettingsPage() {
               </thead>
               <tbody>
                 {academicYears.map(y => (
-                  <tr key={y.id} className="border-t border-gray-100 dark:border-gray-800">
-                    <td className="p-4 font-semibold text-gray-900 dark:text-gray-100">{y.name}</td>
-                    <td className="p-4 text-gray-600 dark:text-gray-400">
+                  <tr key={y.id} className="border-t border-subtle">
+                    <td className="p-4 font-semibold text-ink">{y.name}</td>
+                    <td className="p-4 text-ink-secondary">
                       {'startDate' in y && y.startDate ? formatDate(y.startDate as string) : '-'}
                     </td>
-                    <td className="p-4 text-gray-600 dark:text-gray-400">
+                    <td className="p-4 text-ink-secondary">
                       {'endDate' in y && y.endDate ? formatDate(y.endDate as string) : '-'}
                     </td>
                     <td className="p-4">
@@ -492,7 +492,7 @@ export default function SettingsPage() {
                 ))}
                 {academicYears.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="p-8 text-center text-gray-500">
+                    <td colSpan={5} className="p-8 text-center text-ink-muted">
                       No academic years configured. Click "+ Add Academic Year" to create one.
                     </td>
                   </tr>
@@ -506,7 +506,7 @@ export default function SettingsPage() {
       {activeTab === 'grading' && (
         <div className="space-y-4">
           <div className="flex justify-between items-center">
-            <p className="text-sm text-gray-500">Configure percentage-to-grade rules used across exams and report cards.</p>
+            <p className="text-sm text-ink-muted">Configure percentage-to-grade rules used across exams and report cards.</p>
             <div className="flex gap-2">
               {editingGrading ? (
                 <>
@@ -535,7 +535,7 @@ export default function SettingsPage() {
           <div className="card overflow-hidden">
             {loading ? <LoadingSpinner /> : (
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-800">
+                <thead className="table-head">
                   <tr>
                     <th className="text-left p-4">Grade</th>
                     <th className="text-left p-4">Min %</th>
@@ -545,7 +545,7 @@ export default function SettingsPage() {
                 </thead>
                 <tbody>
                   {editingGrading ? gradingDraft.map((g, idx) => (
-                    <tr key={idx} className="border-t border-gray-100 dark:border-gray-800">
+                    <tr key={idx} className="border-t border-subtle">
                       <td className="p-3">
                         <Input
                           value={g.grade}
@@ -587,14 +587,14 @@ export default function SettingsPage() {
                         <button
                           type="button"
                           onClick={() => setGradingDraft((prev) => prev.filter((_, i) => i !== idx))}
-                          className="p-1.5 text-red-500 hover:bg-red-50 rounded"
+                          className="p-1.5 text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] rounded"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </td>
                     </tr>
                   )) : grading.map(g => (
-                    <tr key={g.id as string} className="border-t border-gray-100 dark:border-gray-800">
+                    <tr key={g.id as string} className="border-t border-subtle">
                       <td className="p-4 font-bold">{g.grade as string}</td>
                       <td className="p-4">{g.minPercent as number}</td>
                       <td className="p-4">{g.maxPercent as number}</td>
@@ -610,7 +610,7 @@ export default function SettingsPage() {
       {activeTab === 'users' && (
         <div className="space-y-4">
           <div className="flex justify-between items-center">
-            <p className="text-sm text-gray-500">Create and manage staff login accounts and role assignments.</p>
+            <p className="text-sm text-ink-muted">Create and manage staff login accounts and role assignments.</p>
             <Button size="sm" onClick={openAddUserModal}>
               <Plus className="w-4 h-4 mr-1" /> Add Staff User
             </Button>
@@ -618,7 +618,7 @@ export default function SettingsPage() {
           <div className="card overflow-hidden">
             {loading ? <LoadingSpinner /> : (
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-800">
+                <thead className="table-head">
                   <tr>
                     <th className="text-left p-4">Username</th>
                     <th className="text-left p-4">Name</th>
@@ -630,10 +630,10 @@ export default function SettingsPage() {
                 </thead>
                 <tbody>
                   {users.map(u => (
-                    <tr key={u.id as string} className="border-t border-gray-100 dark:border-gray-800">
+                    <tr key={u.id as string} className="border-t border-subtle">
                       <td className="p-4 font-mono">{u.username as string}</td>
                       <td className="p-4 font-medium">{u.fullName as string}</td>
-                      <td className="p-4 text-gray-500">{u.email as string}</td>
+                      <td className="p-4 text-ink-muted">{u.email as string}</td>
                       <td className="p-4">{ROLE_LABELS[u.role as string] || (u.role as string)}</td>
                       <td className="p-4">
                         <Badge variant={u.isActive ? 'success' : 'danger'}>
@@ -656,13 +656,13 @@ export default function SettingsPage() {
 
       {activeTab === 'permissions' && (
         <div className="space-y-4">
-          <p className="text-sm text-gray-500">
+          <p className="text-sm text-ink-muted">
             Current role permission mappings for this school. Note: Permissions for modules toggled OFF by the system administrator are automatically hidden.
           </p>
 
           <div className="card overflow-hidden">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-800">
+              <thead className="table-head">
                 <tr>
                   <th className="text-left p-4 w-48">Role</th>
                   <th className="text-left p-4">Active & Visible Permissions</th>
@@ -681,8 +681,8 @@ export default function SettingsPage() {
                         });
 
                     return (
-                      <tr key={role} className="border-t border-gray-100 dark:border-gray-800">
-                        <td className="p-4 font-bold text-gray-900 dark:text-gray-100">
+                      <tr key={role} className="border-t border-subtle">
+                        <td className="p-4 font-bold text-ink">
                           {ROLE_LABELS[role] || role}
                         </td>
                         <td className="p-4">
@@ -690,13 +690,13 @@ export default function SettingsPage() {
                             {visiblePerms.map((p) => (
                               <span
                                 key={p}
-                                className="px-2 py-0.5 rounded text-xs bg-primary-50 text-primary-700 dark:bg-primary-950/60 dark:text-primary-300 font-mono"
+                                className="px-2 py-0.5 rounded text-xs bg-primary-soft text-primary font-mono"
                               >
                                 {p}
                               </span>
                             ))}
                             {visiblePerms.length === 0 && (
-                              <span className="text-xs text-gray-400 italic">
+                              <span className="text-xs text-ink-muted italic">
                                 No active permissions (modules disabled)
                               </span>
                             )}
@@ -712,14 +712,14 @@ export default function SettingsPage() {
       )}
 
       {activeTab === 'localStorage' && (
-        <div className="card p-6 max-w-3xl space-y-5">
+        <div className="card p-5 max-w-3xl space-y-5">
           <div className="flex items-start gap-3">
-            <div className="p-2.5 rounded-xl bg-primary-100 text-primary-600 dark:bg-primary-950/60 dark:text-primary-300">
+            <div className="p-2.5 rounded-xl pastel-purple">
               <HardDrive className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-semibold text-gray-900 dark:text-gray-100">Local JSON Data Storage</h3>
-              <p className="text-sm text-gray-500 mt-0.5">
+              <h3 className="font-semibold text-ink">Local JSON Data Storage</h3>
+              <p className="text-sm text-ink-muted mt-0.5">
                 All application records (students, teachers, classes, subjects, admissions, fees &amp; payments, attendance, exams, results, settings, users, notifications, and audit logs) are automatically saved locally in structured JSON files on your computer.
               </p>
             </div>
@@ -727,20 +727,20 @@ export default function SettingsPage() {
 
           {storageInfo ? (
             <div className="space-y-4">
-              <div className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 space-y-2">
+              <div className="p-4 rounded-lg bg-surface-muted border border-subtle space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
                     Active JSON Storage Folder
                   </span>
                   <Badge variant={storageInfo.isCustomLocalDataPath ? 'info' : 'success'}>
                     {storageInfo.isCustomLocalDataPath ? 'Custom Location' : 'Default Location'}
                   </Badge>
                 </div>
-                <p className="text-xs font-mono text-gray-800 dark:text-gray-200 break-all">
+                <p className="text-xs font-mono text-ink break-all">
                   {storageInfo.localDataPath}
                 </p>
                 {storageInfo.isCustomLocalDataPath && (
-                  <p className="text-[11px] text-gray-500 break-all">
+                  <p className="text-[11px] text-ink-muted break-all">
                     Default: {storageInfo.defaultLocalDataPath}
                   </p>
                 )}
@@ -826,12 +826,12 @@ export default function SettingsPage() {
                 type="checkbox"
                 checked={userForm.isActive}
                 onChange={(e) => setUserForm((prev) => ({ ...prev, isActive: e.target.checked }))}
-                className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                className="rounded border-subtle text-primary focus:ring-[var(--color-primary-ring)]"
               />
               <span>Account Active (can log in)</span>
             </label>
           )}
-          <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-subtle">
             <Button variant="secondary" onClick={() => setShowUserModal(false)}>Cancel</Button>
             <Button onClick={handleSaveUser} loading={savingUser}>
               {editUserId ? 'Save Changes' : 'Create User'}
@@ -872,11 +872,11 @@ export default function SettingsPage() {
               type="checkbox"
               checked={newYearForm.isCurrent}
               onChange={e => setNewYearForm(prev => ({ ...prev, isCurrent: e.target.checked }))}
-              className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              className="rounded border-subtle text-primary focus:ring-[var(--color-primary-ring)]"
             />
             <span>Set as Active / Current Academic Year</span>
           </label>
-          <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
+          <div className="flex justify-end gap-2 pt-4 border-t border-subtle">
             <Button variant="secondary" type="button" onClick={() => setShowAddYearModal(false)}>
               Cancel
             </Button>
@@ -895,13 +895,13 @@ export default function SettingsPage() {
         size="xl"
       >
         <div className="space-y-4">
-          <p className="text-sm text-gray-500">
+          <p className="text-sm text-ink-muted">
             Promote enrolled students to their next class and optionally carry forward pending fee dues into the new academic session.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-lg bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-lg bg-surface-muted border border-subtle">
             <div>
-              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-xs font-semibold text-ink-secondary mb-1">
                 Source Session (Current Students)
               </label>
               <select
@@ -910,7 +910,7 @@ export default function SettingsPage() {
                   setSourceSessionId(e.target.value);
                   setPreviewResult(null);
                 }}
-                className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                className="w-full bg-surface border border-subtle text-ink rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary-ring)]"
               >
                 {academicYears.map((y) => (
                   <option key={y.id} value={y.id}>
@@ -921,7 +921,7 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-xs font-semibold text-ink-secondary mb-1">
                 Target Session (Promoted Session)
               </label>
               <select
@@ -930,7 +930,7 @@ export default function SettingsPage() {
                   setTargetSessionId(e.target.value);
                   setPreviewResult(null);
                 }}
-                className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                className="w-full bg-surface border border-subtle text-ink rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-primary-ring)]"
               >
                 {academicYears.map((y) => (
                   <option key={y.id} value={y.id} disabled={y.id === sourceSessionId}>
@@ -946,7 +946,7 @@ export default function SettingsPage() {
                   type="checkbox"
                   checked={carryForwardDues}
                   onChange={(e) => setCarryForwardDues(e.target.checked)}
-                  className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                  className="rounded border-subtle text-primary focus:ring-[var(--color-primary-ring)]"
                 />
                 <span>Carry forward unpaid fee dues as opening balances in target session</span>
               </label>
@@ -956,7 +956,7 @@ export default function SettingsPage() {
                   type="checkbox"
                   checked={setActiveAfterRollover}
                   onChange={(e) => setSetActiveAfterRollover(e.target.checked)}
-                  className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                  className="rounded border-subtle text-primary focus:ring-[var(--color-primary-ring)]"
                 />
                 <span>Set target session as ACTIVE upon successful rollover</span>
               </label>
@@ -978,43 +978,43 @@ export default function SettingsPage() {
           {previewResult && (
             <div className="space-y-4 pt-2">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-lg text-center border border-gray-200 dark:border-gray-700">
-                  <span className="text-xs text-gray-500">Eligible Students</span>
+                <div className="p-3 bg-surface-muted rounded-lg text-center border border-subtle">
+                  <span className="text-xs text-ink-muted">Eligible Students</span>
                   <p className="text-lg font-bold">{previewResult.totalStudents}</p>
                 </div>
-                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/30 rounded-lg text-center border border-emerald-200 dark:border-emerald-800/40">
-                  <span className="text-xs text-emerald-600 dark:text-emerald-400">Promoted</span>
-                  <p className="text-lg font-bold text-emerald-700 dark:text-emerald-300">
+                <div className="p-3 bg-[var(--status-success-bg)] rounded-lg text-center border border-subtle">
+                  <span className="text-xs text-[var(--status-success-fg)]">Promoted</span>
+                  <p className="text-lg font-bold text-[var(--status-success-fg)]">
                     {previewResult.toPromoteCount}
                   </p>
                 </div>
-                <div className="p-3 bg-amber-50 dark:bg-amber-950/30 rounded-lg text-center border border-amber-200 dark:border-amber-800/40">
-                  <span className="text-xs text-amber-600 dark:text-amber-400">Graduating (Alumni)</span>
-                  <p className="text-lg font-bold text-amber-700 dark:text-amber-300">
+                <div className="p-3 bg-[var(--status-warning-bg)] rounded-lg text-center border border-subtle">
+                  <span className="text-xs text-[var(--status-warning-fg)]">Graduating (Alumni)</span>
+                  <p className="text-lg font-bold text-[var(--status-warning-fg)]">
                     {previewResult.toGraduateCount}
                   </p>
                 </div>
-                <div className="p-3 bg-indigo-50 dark:bg-indigo-950/30 rounded-lg text-center border border-indigo-200 dark:border-indigo-800/40">
-                  <span className="text-xs text-indigo-600 dark:text-indigo-400">Dues Carry-Over</span>
-                  <p className="text-lg font-bold text-indigo-700 dark:text-indigo-300">
+                <div className="p-3 bg-primary-soft rounded-lg text-center border border-subtle">
+                  <span className="text-xs text-primary">Dues Carry-Over</span>
+                  <p className="text-lg font-bold text-primary">
                     {formatCurrency(previewResult.totalPendingDuesPaise)}
                   </p>
                 </div>
               </div>
 
               {/* Class progression chips */}
-              <div className="p-3 bg-gray-50 dark:bg-gray-800/60 rounded-lg border border-gray-200 dark:border-gray-700">
-                <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-2">Class Flow Breakdown:</p>
+              <div className="p-3 bg-surface-muted rounded-lg border border-subtle">
+                <p className="text-xs font-semibold text-ink-secondary mb-2">Class Flow Breakdown:</p>
                 <div className="flex flex-wrap gap-2">
                   {previewResult.classSummaries.map((cs, idx) => (
                     <span
                       key={idx}
-                      className="px-2.5 py-1 rounded bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs flex items-center gap-1.5"
+                      className="px-2.5 py-1 rounded bg-surface border border-subtle text-xs flex items-center gap-1.5"
                     >
                       <span className="font-semibold">{cs.fromClass}</span>
-                      <ArrowRight className="w-3 h-3 text-primary-500" />
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">{cs.toClass}</span>
-                      <span className="text-[11px] font-mono text-gray-500 bg-gray-100 dark:bg-gray-800 px-1 rounded">
+                      <ArrowRight className="w-3 h-3 text-primary" />
+                      <span className="font-semibold text-[var(--status-success-fg)]">{cs.toClass}</span>
+                      <span className="text-[11px] font-mono text-ink-muted bg-surface-muted px-1 rounded">
                         ({cs.count})
                       </span>
                     </span>
@@ -1023,9 +1023,9 @@ export default function SettingsPage() {
               </div>
 
               {/* Student preview table */}
-              <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden max-h-56 overflow-y-auto">
+              <div className="border border-subtle rounded-lg overflow-hidden max-h-56 overflow-y-auto">
                 <table className="w-full text-xs">
-                  <thead className="bg-gray-50 dark:bg-gray-800 sticky top-0 border-b border-gray-200 dark:border-gray-700">
+                  <thead className="table-head sticky top-0 border-b border-subtle">
                     <tr>
                       <th className="text-left p-2.5">Student</th>
                       <th className="text-left p-2.5">Current Class</th>
@@ -1034,22 +1034,22 @@ export default function SettingsPage() {
                       <th className="text-left p-2.5">Action Override</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
                     {previewResult.students.map((st) => {
                       const currentAction = studentOverrides[st.studentId] || st.action;
                       return (
                         <tr key={st.studentId}>
                           <td className="p-2.5">
                             <span className="font-semibold block">{st.name}</span>
-                            <span className="text-[10px] text-gray-400 font-mono">{st.admissionNumber}</span>
+                            <span className="text-[10px] text-ink-muted font-mono">{st.admissionNumber}</span>
                           </td>
                           <td className="p-2.5">{st.currentClassName}</td>
-                          <td className="p-2.5 font-semibold text-emerald-600 dark:text-emerald-400">{st.nextClassName}</td>
+                          <td className="p-2.5 font-semibold text-[var(--status-success-fg)]">{st.nextClassName}</td>
                           <td className="p-2.5 font-mono">
                             {st.pendingDuePaise > 0 ? (
-                              <span className="text-amber-600 font-bold">{formatCurrency(st.pendingDuePaise)}</span>
+                              <span className="text-[var(--status-warning-fg)] font-bold">{formatCurrency(st.pendingDuePaise)}</span>
                             ) : (
-                              <span className="text-gray-400">₹0</span>
+                              <span className="text-ink-muted">₹0</span>
                             )}
                           </td>
                           <td className="p-2.5">
@@ -1061,7 +1061,7 @@ export default function SettingsPage() {
                                   [st.studentId]: e.target.value as any,
                                 }))
                               }
-                              className="text-xs bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-1.5 py-1"
+                              className="text-xs bg-surface text-ink border border-subtle rounded px-1.5 py-1"
                             >
                               <option value="PROMOTE">Promote</option>
                               <option value="RETAIN">Retain</option>
@@ -1076,7 +1076,7 @@ export default function SettingsPage() {
                 </table>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
+              <div className="flex justify-end gap-2 pt-3 border-t border-subtle">
                 <Button variant="secondary" onClick={() => setShowRolloverModal(false)}>
                   Cancel
                 </Button>
