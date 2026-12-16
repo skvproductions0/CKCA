@@ -20,7 +20,7 @@ interface StudentFilters {
   academicYearId?: string;
   gender?: Gender;
   status?: StudentStatus;
-  feeStatus?: 'paid' | 'partial' | 'pending';
+  feeStatus?: 'paid' | 'partial' | 'pending' | 'unpaid';
   schoolId?: string;
   page?: number;
   limit?: number;
@@ -92,9 +92,10 @@ export async function getStudents(filters: StudentFilters = {}, schoolId?: strin
     const filteredStudents = allStudents
       .map(s => ({ ...s, ...computeFeeSummary(s.studentFees) }))
       .filter(s => {
-        if (!s.hasFeeRecord) return filters.feeStatus === 'pending';
+        if (!s.hasFeeRecord) return filters.feeStatus === 'pending' || filters.feeStatus === 'unpaid';
         if (filters.feeStatus === 'paid') return s.pendingFeePaise <= 0;
         if (filters.feeStatus === 'partial') return s.pendingFeePaise > 0 && s.paidFeePaise > 0;
+        if (filters.feeStatus === 'unpaid') return s.pendingFeePaise > 0 && s.paidFeePaise === 0;
         return s.pendingFeePaise > 0;
       });
 

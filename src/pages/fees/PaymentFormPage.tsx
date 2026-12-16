@@ -22,7 +22,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { formatCurrency, PAYMENT_METHODS, apiCall, getLocalFileUrl } from '../../utils/helpers';
-import { generateReceiptPDF } from '../../utils/pdf';
+import { generateReceiptPDF, printReceiptHTML } from '../../utils/pdf';
 
 const paymentSchema = z.object({
   studentId: z.string().min(1, 'Please select a student'),
@@ -202,7 +202,7 @@ export default function PaymentFormPage() {
       student: selectedStudent || lastPayment.student,
     };
     await generateReceiptPDF(paymentData, schoolSettings as Record<string, string>);
-    window.print();
+    await printReceiptHTML(paymentData, schoolSettings as Record<string, string>);
   };
 
   const handleResetForNewPayment = () => {

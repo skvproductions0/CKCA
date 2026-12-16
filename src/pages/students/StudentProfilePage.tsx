@@ -1,14 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, User, CreditCard, ClipboardCheck, FileText, FolderOpen, Activity, MoreVertical, Edit, Trash2, Eye, Download, ExternalLink, Printer, Plus } from 'lucide-react';
+import { ArrowLeft, User, CreditCard, ClipboardCheck, FileText, FolderOpen, Activity, MoreVertical, Edit, Trash2, Eye, Download, ExternalLink, Printer, Plus, IdCard } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, Badge } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal, TypeConfirmDialog } from '../../components/ui/Modal';
+import { StudentIdCardModal } from '../../components/students/StudentIdCardModal';
 import { formatCurrency, formatDate, formatDateTime, apiCall, getLocalFileUrl } from '../../utils/helpers';
-import { generateReceiptPDF, generateReportCardPDF } from '../../utils/pdf';
+import { generateReceiptPDF, generateReportCardPDF, printReceiptHTML, StudentIDCardData } from '../../utils/pdf';
 
 const tabs = [
   { id: 'overview', label: 'Overview', icon: User },
@@ -85,6 +86,7 @@ export default function StudentProfilePage() {
   const [showFeeEdit, setShowFeeEdit] = useState(false);
   const [savingFeeEdit, setSavingFeeEdit] = useState(false);
   const [feeEditForm, setFeeEditForm] = useState({ total: '0', discount: '0', previousDue: '0' });
+  const [showIdCardModal, setShowIdCardModal] = useState(false);
 
   useEffect(() => {
     const tab = searchParams.get('tab');
@@ -99,13 +101,15 @@ export default function StudentProfilePage() {
         ...payment,
         student: {
           name: s.name,
+          fatherName: s.fatherName,
           admissionNumber: s.admissionNumber,
+          rollNumber: s.rollNumber,
           class: cls,
           section: sec,
         },
       };
       await generateReceiptPDF(paymentData, schoolSettings as Record<string, string>);
-      window.print();
+      await printReceiptHTML(paymentData, schoolSettings as Record<string, string>);
     } catch (err) {
       showError('Failed to generate receipt PDF');
     }
@@ -310,6 +314,10 @@ export default function StudentProfilePage() {
           {(s.isDemo as boolean) && <div className="mt-2"><Badge variant="warning">Demo Data</Badge></div>}
           <div className="mt-4 space-y-2">
             <Button variant="secondary" className="w-full" onClick={() => navigate(`/payments/new?studentId=${id}`)}>Record Payment</Button>
+            <Button variant="secondary" className="w-full" onClick={() => setShowIdCardModal(true)}>
+              <IdCard className="w-4 h-4 mr-1.5" />
+              ID Card
+            </Button>
           </div>
         </div>
 
@@ -748,6 +756,33 @@ export default function StudentProfilePage() {
           </span>
         </label>
       </TypeConfirmDialog>
+
+      {/* Student ID Card Preview & Print Modal */}
+      <StudentIdCardModal
+        isOpen={showIdCardModal}
+        onClose={() => setShowIdCardModal(false)}
+        students={[
+          {
+            id: String(s.id || id || ''),
+            name: studentName,
+            admissionNumber: String(s.admissionNumber || ''),
+            studentId: s.studentId ? String(s.studentId) : undefined,
+            rollNumber: s.rollNumber ? String(s.rollNumber) : null,
+            fatherName: s.fatherName ? String(s.fatherName) : null,
+            dateOfBirth: s.dateOfBirth ? String(s.dateOfBirth) : null,
+            bloodGroup: s.bloodGroup ? String(s.bloodGroup) : null,
+            phone: s.phone ? String(s.phone) : null,
+            fatherMobile: s.fatherMobile ? String(s.fatherMobile) : null,
+            address: s.address ? String(s.address) : null,
+            photoPath: photoUrl || null,
+            className: cls?.name || null,
+            sectionName: sec?.name || null,
+            sessionName: academicYear?.name || null,
+          } satisfies StudentIDCardData,
+        ]}
+        schoolSettings={schoolSettings}
+        sessionName={academicYear?.name}
+      />
     </div>
   );
 }

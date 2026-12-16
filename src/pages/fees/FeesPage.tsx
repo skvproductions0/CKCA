@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
@@ -8,7 +8,8 @@ import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Modal, ConfirmDialog } from '../../components/ui/Modal';
 import { formatCurrency, apiCall } from '../../utils/helpers';
-import { CreditCard, TrendingUp, AlertTriangle, BarChart3, Plus, Edit, Trash2, Wallet } from 'lucide-react';
+import { generateUnpaidStudentsPDF, printUnpaidStudentsReport, UnpaidClassGroupPDF } from '../../utils/pdf';
+import { CreditCard, TrendingUp, AlertTriangle, BarChart3, Plus, Edit, Trash2, Wallet, Search, Printer, FileDown } from 'lucide-react';
 
 interface CategoryItem {
   id: string;
@@ -18,10 +19,12 @@ interface CategoryItem {
 interface ClassItem {
   id: string;
   name: string;
+  numericOrder?: number;
+  sections?: { id: string; name: string }[];
 }
 
 export default function FeesPage() {
-  const { academicYear } = useApp();
+  const { academicYear, schoolSettings } = useApp();
   const { success, error: showError } = useToast();
   const navigate = useNavigate();
 
@@ -57,6 +60,12 @@ export default function FeesPage() {
     previousDue: string;
   } | null>(null);
   const [savingAdjust, setSavingAdjust] = useState(false);
+
+  // Pending Fees filters
+  const [pendingSearch, setPendingSearch] = useState('');
+  const [pendingClassId, setPendingClassId] = useState('');
+  const [pendingSectionId, setPendingSectionId] = useState('');
+  const [pendingDueMode, setPendingDueMode] = useState<'all' | 'unpaid' | 'partial'>('all');
 
   useEffect(() => { loadData(); }, [academicYear?.id]);
 
@@ -200,6 +209,122 @@ export default function FeesPage() {
 
   const totalPending = pendingReport.reduce((s, p) => s + ((p.pendingPaise as number) || 0), 0);
 
+  const selectedPendingClass = classes.find((c) => c.id === pendingClassId);
+
+  const filteredPending = useMemo(() => {
+    const q = pendingSearch.trim().toLowerCase();
+    return pendingReport.filter((p) => {
+      const stu = p.student as {
+        id?: string;
+        name?: string;
+        admissionNumber?: string;
+        rollNumber?: string;
+        phone?: string;
+        fatherName?: string;
+        classId?: string;
+        sectionId?: string;
+        class?: { id?: string; name?: string };
+        section?: { id?: string; name?: string };
+      } | undefined;
+      if (!stu) return false;
+
+      const stuClassId = stu.class?.id || stu.classId || '';
+      const stuSectionId = stu.section?.id || stu.sectionId || '';
+      const paid = (p.paidPaise as number) || 0;
+
+      if (pendingClassId && stuClassId !== pendingClassId) return false;
+      if (pendingSectionId && stuSectionId !== pendingSectionId) return false;
+      if (pendingDueMode === 'unpaid' && paid > 0) return false;
+      if (pendingDueMode === 'partial' && paid <= 0) return false;
+
+      if (q) {
+        const matches =
+          (stu.name || '').toLowerCase().includes(q) ||
+          (stu.admissionNumber || '').toLowerCase().includes(q) ||
+          (stu.rollNumber || '').toLowerCase().includes(q) ||
+          (stu.fatherName || '').toLowerCase().includes(q) ||
+          (stu.phone || '').toLowerCase().includes(q);
+        if (!matches) return false;
+      }
+      return true;
+    });
+  }, [pendingReport, pendingSearch, pendingClassId, pendingSectionId, pendingDueMode]);
+
+  const filteredPendingTotal = useMemo(
+    () => filteredPending.reduce((s, p) => s + ((p.pendingPaise as number) || 0), 0),
+    [filteredPending]
+  );
+
+  const hasPendingFilters = Boolean(pendingSearch || pendingClassId || pendingSectionId || pendingDueMode !== 'all');
+
+  const handleExportPending = async (mode: 'print' | 'pdf') => {
+    if (filteredPending.length === 0) return;
+    const classOrderMap = new Map<string, number>();
+    classes.forEach((c, idx) => classOrderMap.set(c.id, c.numericOrder ?? idx + 1));
+
+    const grouped = new Map<string, { sortOrder: number; label: string; rows: Record<string, unknown>[] }>();
+    for (const p of filteredPending) {
+      const stu = p.student as {
+        class?: { id?: string; name?: string; numericOrder?: number };
+        classId?: string;
+      };
+      const clsId = stu?.class?.id || stu?.classId || 'UNASSIGNED';
+      const rawName = stu?.class?.name?.trim();
+      const label = rawName ? `Class ${rawName.replace(/^(class\s+)+/i, '') || rawName}` : 'Unassigned Class';
+      const sortOrder = stu?.class?.numericOrder ?? classOrderMap.get(clsId) ?? 9999;
+      if (!grouped.has(clsId)) grouped.set(clsId, { sortOrder, label, rows: [] });
+      grouped.get(clsId)!.rows.push(p);
+    }
+
+    const groups: UnpaidClassGroupPDF[] = Array.from(grouped.values())
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label))
+      .map((grp) => ({
+        className: grp.label,
+        students: grp.rows.map((p) => {
+          const stu = p.student as {
+            rollNumber?: string;
+            admissionNumber?: string;
+            name?: string;
+            fatherName?: string;
+            phone?: string;
+            section?: { name?: string };
+          };
+          const netPayable = (p.effectiveTotalPaise as number) ?? (p.totalPaise as number) ?? 0;
+          const paid = (p.paidPaise as number) || 0;
+          const pending = (p.pendingPaise as number) || 0;
+          return {
+            rollNumber: stu?.rollNumber,
+            admissionNumber: stu?.admissionNumber || '-',
+            name: stu?.name || '-',
+            fatherName: stu?.fatherName,
+            sectionName: stu?.section?.name,
+            phone: stu?.phone,
+            totalFeePaise: netPayable,
+            paidFeePaise: paid,
+            pendingFeePaise: pending,
+            hasFeeRecord: true,
+          };
+        }),
+      }));
+
+    const clsLabel = selectedPendingClass
+      ? `Class ${selectedPendingClass.name.replace(/^(class\s+)+/i, '') || selectedPendingClass.name}`
+      : 'All Classes (Class-wise)';
+    const dueLabel =
+      pendingDueMode === 'unpaid'
+        ? 'Unpaid Only (Rs. 0 Paid)'
+        : pendingDueMode === 'partial'
+          ? 'Partial Due'
+          : 'All Pending Dues';
+    const subtitle = `Session: ${academicYear?.name || 'All'} | ${clsLabel} | ${dueLabel}`;
+
+    if (mode === 'pdf') {
+      await generateUnpaidStudentsPDF(groups, schoolSettings, subtitle, 'Class-wise Pending Fees Report');
+    } else {
+      printUnpaidStudentsReport(groups, schoolSettings, subtitle, 'Class-wise Pending Fees Report');
+    }
+  };
+
   if (loading) return <LoadingSpinner />;
 
   return (
@@ -277,9 +402,89 @@ export default function FeesPage() {
       </div>
 
       <div className="card overflow-hidden">
-        <div className="p-5 border-b"><h3 className="font-semibold">Pending Fees</h3></div>
+        <div className="p-5 border-b border-subtle space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="font-semibold">Pending Fees</h3>
+              {pendingReport.length > 0 && (
+                <p className="text-xs text-ink-muted mt-0.5">
+                  Showing {filteredPending.length} of {pendingReport.length} students &bull; Pending:{' '}
+                  <span className="font-semibold text-[var(--pastel-peach-fg)]">{formatCurrency(filteredPendingTotal)}</span>
+                </p>
+              )}
+            </div>
+            {filteredPending.length > 0 && (
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="secondary" onClick={() => handleExportPending('print')}>
+                  <Printer className="w-3.5 h-3.5 text-primary" /> Print
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => handleExportPending('pdf')}>
+                  <FileDown className="w-3.5 h-3.5 text-primary" /> PDF
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {pendingReport.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="sm:col-span-2 relative">
+                <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={pendingSearch}
+                  onChange={(e) => setPendingSearch(e.target.value)}
+                  placeholder="Search student, adm no, roll no..."
+                  className="input pl-9"
+                />
+              </div>
+              <Select
+                placeholder="All Classes"
+                options={classes.map((c) => ({ value: c.id, label: `Class ${c.name.replace(/^(class\s+)+/i, '') || c.name}` }))}
+                value={pendingClassId}
+                onChange={(e) => {
+                  setPendingClassId(e.target.value);
+                  setPendingSectionId('');
+                }}
+              />
+              <Select
+                placeholder="All Sections"
+                options={(selectedPendingClass?.sections || []).map((s) => ({ value: s.id, label: `Section ${s.name}` }))}
+                value={pendingSectionId}
+                onChange={(e) => setPendingSectionId(e.target.value)}
+              />
+              <div className="flex items-center gap-2">
+                <Select
+                  options={[
+                    { value: 'all', label: 'All Pending Dues' },
+                    { value: 'unpaid', label: 'Not Paid (₹0 Paid)' },
+                    { value: 'partial', label: 'Partial Paid' },
+                  ]}
+                  value={pendingDueMode}
+                  onChange={(e) => setPendingDueMode(e.target.value as 'all' | 'unpaid' | 'partial')}
+                />
+                {hasPendingFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingSearch('');
+                      setPendingClassId('');
+                      setPendingSectionId('');
+                      setPendingDueMode('all');
+                    }}
+                    className="text-xs font-medium text-primary hover:underline whitespace-nowrap px-1"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
         {pendingReport.length === 0 ? (
           <p className="p-5 text-sm text-ink-muted">All fees are paid!</p>
+        ) : filteredPending.length === 0 ? (
+          <p className="p-5 text-sm text-ink-muted">No pending fee records match the selected filters.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -295,19 +500,33 @@ export default function FeesPage() {
                 </tr>
               </thead>
               <tbody>
-                {pendingReport.map((p, i) => {
-                  const student = p.student as { id: string; name: string; class?: { name: string }; section?: { name: string } };
+                {filteredPending.map((p, i) => {
+                  const student = p.student as {
+                    id: string;
+                    name: string;
+                    admissionNumber?: string;
+                    rollNumber?: string;
+                    class?: { name: string };
+                    section?: { name: string };
+                  };
                   const netPayable = (p.effectiveTotalPaise as number) ?? (p.totalPaise as number);
                   return (
-                    <tr key={student?.id || i} className="border-t border-subtle">
-                      <td className="p-4 font-medium">
+                    <tr key={student?.id || i} className="table-row">
+                      <td className="p-4">
                         <button
                           type="button"
                           onClick={() => student?.id && navigate(`/students/${student.id}?tab=fees`)}
-                          className="hover:text-primary hover:underline text-left"
+                          className="font-medium hover:text-primary hover:underline text-left block"
                         >
                           {student?.name}
                         </button>
+                        {(student?.admissionNumber || student?.rollNumber) && (
+                          <span className="text-xs text-ink-muted font-mono">
+                            {student.admissionNumber || ''}
+                            {student.admissionNumber && student.rollNumber ? ' • ' : ''}
+                            {student.rollNumber ? `Roll: ${student.rollNumber}` : ''}
+                          </span>
+                        )}
                       </td>
                       <td className="p-4">{student?.class?.name || '-'}</td>
                       <td className="p-4">{student?.section?.name || '-'}</td>

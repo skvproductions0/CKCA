@@ -376,6 +376,7 @@ export async function recordPayment(
       include: {
         student: { include: { class: true, section: true } },
         feeCategory: true,
+        academicYear: true,
         collectedBy: { select: { fullName: true } },
       },
     });
@@ -474,6 +475,7 @@ export async function getPayments(
       include: {
         student: { include: { class: true, section: true } },
         feeCategory: true,
+        academicYear: true,
         collectedBy: { select: { fullName: true } },
       },
       orderBy: { paymentDate: 'desc' },

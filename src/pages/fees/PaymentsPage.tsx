@@ -16,7 +16,7 @@ import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination, NameAvatar, 
 import { Button } from '../../components/ui/Button';
 import { Modal, ConfirmDialog } from '../../components/ui/Modal';
 import { formatCurrency, formatDate, apiCall } from '../../utils/helpers';
-import { generateReceiptPDF } from '../../utils/pdf';
+import { generateReceiptPDF, printReceiptHTML } from '../../utils/pdf';
 
 interface PaymentItem {
   id: string;
@@ -110,7 +110,7 @@ export default function PaymentsPage() {
         student: payment.student,
       };
       await generateReceiptPDF(paymentData, schoolSettings as Record<string, string>);
-      window.print();
+      await printReceiptHTML(paymentData, schoolSettings as Record<string, string>);
     } catch (err) {
       showError('Failed to generate receipt PDF');
     }
