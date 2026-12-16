@@ -145,7 +145,7 @@ export default function BackupPage() {
       await apiCall(() => window.api.backup.restore(restorePath));
       await refreshSettings();
       await Promise.all([loadAudit(), loadStorageInfo()]);
-      success('Database restored successfully! All data and local JSON folders are up to date.');
+      success('Database and photos restored successfully! All data and local JSON folders are up to date.');
       setShowRestoreConfirm(false);
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Restore failed');
@@ -164,7 +164,7 @@ export default function BackupPage() {
             <div className="p-3 rounded-xl pastel-mint"><Download className="w-6 h-6" /></div>
             <div>
               <h3 className="font-semibold">Create Full Backup</h3>
-              <p className="text-sm text-ink-muted">Save a complete snapshot as JSON or SQLite (.db)</p>
+              <p className="text-sm text-ink-muted">Save database records, photos, documents &amp; logos as JSON or SQLite (.db)</p>
             </div>
           </div>
           <p className="text-sm text-ink-secondary mb-4">

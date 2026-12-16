@@ -184,10 +184,13 @@ export interface Student {
   deletedAt?: string;
   createdAt?: string;
   updatedAt?: string;
-  class?: { id: string; name: string };
+  class?: { id: string; name: string; numericOrder?: number };
   section?: { id: string; name: string };
   academicYear?: { id: string; name: string };
   pendingFeePaise?: number;
+  totalFeePaise?: number;
+  paidFeePaise?: number;
+  hasFeeRecord?: boolean;
 }
 
 export interface PaginatedResponse<T> {

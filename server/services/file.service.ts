@@ -260,6 +260,7 @@ export async function autoBackupIfEnabled(): Promise<string | null> {
     const date = new Date().toISOString().split('T')[0];
     const backupPath = path.join(backupDir, `auto-backup-${date}.db`);
     fs.copyFileSync(dbPath, backupPath);
+    await backupUploadAssetsAlongsideDb(backupPath).catch(() => {});
 
     try {
       const { exportFullJsonSnapshot } = await import('./localDataSync.service');
@@ -278,7 +279,15 @@ export async function autoBackupIfEnabled(): Promise<string | null> {
         .reverse();
       for (const oldFile of autoFiles.slice(10)) {
         try {
-          fs.unlinkSync(path.join(backupDir, oldFile));
+          const oldPath = path.join(backupDir, oldFile);
+          fs.unlinkSync(oldPath);
+          if (ext === '.db') {
+            for (const dir of [getBackupAssetsDir(oldPath), `${oldPath}.files`]) {
+              if (fs.existsSync(dir)) {
+                fs.rmSync(dir, { recursive: true, force: true });
+              }
+            }
+          }
         } catch {}
       }
     }
@@ -286,6 +295,222 @@ export async function autoBackupIfEnabled(): Promise<string | null> {
     return backupPath;
   } catch {
     return null;
+  }
+}
+
+function copyDirRecursiveSync(srcDir: string, destDir: string): void {
+  if (!fs.existsSync(srcDir)) return;
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const src = path.join(srcDir, entry.name);
+    const dest = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursiveSync(src, dest);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(src, dest);
+    }
+  }
+}
+
+function collectFilesRecursive(dirPath: string, results: string[] = []): string[] {
+  if (!fs.existsSync(dirPath)) return results;
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) collectFilesRecursive(full, results);
+    else if (entry.isFile()) results.push(full);
+  }
+  return results;
+}
+
+function getBackupAssetsDir(backupDbPath: string): string {
+  return path.join(path.dirname(backupDbPath), '.assets', path.basename(backupDbPath));
+}
+
+function resolveExistingBackupAssetsDir(backupDbPath: string): string | null {
+  const hiddenAssetsDir = getBackupAssetsDir(backupDbPath);
+  if (fs.existsSync(hiddenAssetsDir)) return hiddenAssetsDir;
+  const legacySidecar = `${backupDbPath}.files`;
+  if (fs.existsSync(legacySidecar)) return legacySidecar;
+  return null;
+}
+
+function normalizePathKey(p: string): string {
+  const resolved = path.resolve(p);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+async function backupUploadAssetsAlongsideDb(backupDbPath: string): Promise<void> {
+  const assetsRoot = getBackupAssetsDir(backupDbPath);
+  if (fs.existsSync(assetsRoot)) {
+    fs.rmSync(assetsRoot, { recursive: true, force: true });
+  }
+  fs.mkdirSync(assetsRoot, { recursive: true });
+
+  const uploadsRoot = path.resolve(getUploadsPath());
+  const uploadsBackupDir = path.join(assetsRoot, 'uploads');
+  copyDirRecursiveSync(uploadsRoot, uploadsBackupDir);
+
+  const db = getPrismaClient();
+  const [students, teachers, admissions, documents, schools, schoolSettings] = await Promise.all([
+    db.student.findMany({ select: { photoPath: true } }),
+    db.teacher.findMany({ select: { photoPath: true } }),
+    db.admission.findMany({ select: { photoPath: true } }),
+    db.document.findMany({ select: { filePath: true } }),
+    db.school.findMany({ select: { logoPath: true, faviconPath: true, signaturePath: true, stampPath: true } }),
+    db.schoolSetting.findMany({ select: { logoPath: true } }),
+  ]);
+
+  const referenced = new Set<string>();
+  const addRef = (v: unknown) => {
+    if (typeof v !== 'string') return;
+    const t = v.trim();
+    if (!t || t.startsWith('data:') || t.startsWith('http://') || t.startsWith('https://')) return;
+    referenced.add(t);
+  };
+  for (const s of students) addRef(s.photoPath);
+  for (const t of teachers) addRef(t.photoPath);
+  for (const a of admissions) addRef(a.photoPath);
+  for (const d of documents) addRef(d.filePath);
+  for (const sc of schools) {
+    addRef(sc.logoPath);
+    addRef(sc.faviconPath);
+    addRef(sc.signaturePath);
+    addRef(sc.stampPath);
+  }
+  for (const ss of schoolSettings) addRef(ss.logoPath);
+
+  const uploadsPrefix = uploadsRoot + path.sep;
+  const manifest: Array<{ originalPath: string; relativePath: string; external?: boolean }> = [];
+  const externalDir = path.join(assetsRoot, 'external');
+  let extIdx = 0;
+
+  for (const orig of referenced) {
+    try {
+      const resolved = path.resolve(orig);
+      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) continue;
+      const inUploads = process.platform === 'win32'
+        ? resolved.toLowerCase().startsWith(uploadsPrefix.toLowerCase())
+        : resolved.startsWith(uploadsPrefix);
+
+      if (inUploads) {
+        const rel = path.relative(uploadsRoot, resolved).replace(/\\/g, '/');
+        manifest.push({ originalPath: orig, relativePath: rel });
+      } else {
+        fs.mkdirSync(externalDir, { recursive: true });
+        const ext = path.extname(resolved);
+        const base = path.basename(resolved, ext);
+        const targetName = `${base}-${extIdx++}${ext}`;
+        fs.copyFileSync(resolved, path.join(externalDir, targetName));
+        manifest.push({ originalPath: orig, relativePath: `restored/${targetName}`, external: true });
+      }
+    } catch { /* ignore unreadable ref */ }
+  }
+
+  fs.writeFileSync(path.join(assetsRoot, '_manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
+}
+
+async function restoreUploadAssetsFromDbBackup(backupDbPath: string): Promise<void> {
+  const uploadsRoot = path.resolve(getUploadsPath());
+  const uploadsPrefix = uploadsRoot + path.sep;
+  fs.mkdirSync(uploadsRoot, { recursive: true });
+
+  const assetsRoot = resolveExistingBackupAssetsDir(backupDbPath);
+  const pathMap = new Map<string, string>();
+
+  if (assetsRoot && fs.existsSync(assetsRoot)) {
+    const uploadsBackupDir = path.join(assetsRoot, 'uploads');
+    if (fs.existsSync(uploadsBackupDir)) {
+      copyDirRecursiveSync(uploadsBackupDir, uploadsRoot);
+    }
+
+    const externalDir = path.join(assetsRoot, 'external');
+    const manifestPath = path.join(assetsRoot, '_manifest.json');
+    if (fs.existsSync(manifestPath)) {
+      try {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Array<{
+          originalPath: string;
+          relativePath: string;
+          external?: boolean;
+        }>;
+        for (const item of manifest) {
+          const safeRel = (item.relativePath || '').replace(/\0/g, '').replace(/^[/\\]+/, '');
+          if (!safeRel) continue;
+          const destPath = path.resolve(uploadsRoot, safeRel);
+          const inside = process.platform === 'win32'
+            ? destPath.toLowerCase().startsWith(uploadsPrefix.toLowerCase())
+            : destPath.startsWith(uploadsPrefix);
+          if (!inside) continue;
+
+          if (item.external) {
+            const extFile = path.join(externalDir, path.basename(safeRel));
+            if (fs.existsSync(extFile)) {
+              fs.mkdirSync(path.dirname(destPath), { recursive: true });
+              fs.copyFileSync(extFile, destPath);
+            }
+          }
+          if (item.originalPath && fs.existsSync(destPath)) {
+            pathMap.set(normalizePathKey(item.originalPath), destPath);
+          }
+        }
+      } catch { /* ignore malformed manifest */ }
+    }
+  }
+
+  // Repair any restored DB path whose old absolute path is missing on disk if a restored copy exists in uploads/
+  const existingUploads = collectFilesRecursive(uploadsRoot);
+  const byBasename = new Map<string, string>();
+  for (const f of existingUploads) {
+    byBasename.set(path.basename(f).toLowerCase(), f);
+  }
+
+  const resolveReplacement = (val: string | null | undefined): string | null => {
+    if (!val || val.startsWith('data:') || val.startsWith('http://') || val.startsWith('https://')) return null;
+    const mapped = pathMap.get(normalizePathKey(val));
+    if (mapped && fs.existsSync(mapped)) {
+      return mapped === val ? null : mapped;
+    }
+    if (fs.existsSync(val)) return null;
+    const found = byBasename.get(path.basename(val).toLowerCase());
+    return found || null;
+  };
+
+  const db = getPrismaClient();
+  const [students, teachers, admissions, documents, schools, schoolSettings] = await Promise.all([
+    db.student.findMany({ select: { id: true, photoPath: true } }),
+    db.teacher.findMany({ select: { id: true, photoPath: true } }),
+    db.admission.findMany({ select: { id: true, photoPath: true } }),
+    db.document.findMany({ select: { id: true, filePath: true } }),
+    db.school.findMany({ select: { id: true, logoPath: true, faviconPath: true, signaturePath: true, stampPath: true } }),
+    db.schoolSetting.findMany({ select: { id: true, logoPath: true } }),
+  ]);
+
+  for (const s of students) {
+    const next = resolveReplacement(s.photoPath);
+    if (next) await db.student.update({ where: { id: s.id }, data: { photoPath: next } });
+  }
+  for (const t of teachers) {
+    const next = resolveReplacement(t.photoPath);
+    if (next) await db.teacher.update({ where: { id: t.id }, data: { photoPath: next } });
+  }
+  for (const a of admissions) {
+    const next = resolveReplacement(a.photoPath);
+    if (next) await db.admission.update({ where: { id: a.id }, data: { photoPath: next } });
+  }
+  for (const d of documents) {
+    const next = resolveReplacement(d.filePath);
+    if (next) await db.document.update({ where: { id: d.id }, data: { filePath: next } });
+  }
+  for (const sc of schools) {
+    const updates: Record<string, string> = {};
+    const l = resolveReplacement(sc.logoPath); if (l) updates.logoPath = l;
+    const f = resolveReplacement(sc.faviconPath); if (f) updates.faviconPath = f;
+    const sg = resolveReplacement(sc.signaturePath); if (sg) updates.signaturePath = sg;
+    const st = resolveReplacement(sc.stampPath); if (st) updates.stampPath = st;
+    if (Object.keys(updates).length > 0) await db.school.update({ where: { id: sc.id }, data: updates });
+  }
+  for (const ss of schoolSettings) {
+    const next = resolveReplacement(ss.logoPath);
+    if (next) await db.schoolSetting.update({ where: { id: ss.id }, data: { logoPath: next } });
   }
 }
 
@@ -309,6 +534,7 @@ export async function createBackup(
 
   if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
   fs.copyFileSync(dbPath, backupPath);
+  await backupUploadAssetsAlongsideDb(backupPath).catch(() => {});
 
   await createAuditLog(null, 'BACKUP', 'Database', undefined, `Backup created: ${backupName}`);
   return backupPath;
@@ -331,14 +557,22 @@ export async function createJsonBackup(
 }
 
 export async function restoreBackup(backupPath: string): Promise<void> {
-  const isJsonBackup = backupPath.toLowerCase().endsWith('.json');
+  let targetBackupPath = backupPath;
+  if (targetBackupPath.toLowerCase().endsWith('.db.files') && fs.existsSync(targetBackupPath) && fs.statSync(targetBackupPath).isDirectory()) {
+    const candidateDb = targetBackupPath.slice(0, -'.files'.length);
+    if (fs.existsSync(candidateDb) && fs.statSync(candidateDb).isFile()) {
+      targetBackupPath = candidateDb;
+    }
+  }
+
+  const isJsonBackup = targetBackupPath.toLowerCase().endsWith('.json');
   const { validateJsonBackupFile, restoreFullJsonSnapshot, syncLocalDataFoldersNow } =
     await import('./localDataSync.service');
 
   if (isJsonBackup) {
-    validateJsonBackupFile(backupPath);
+    validateJsonBackupFile(targetBackupPath);
   } else {
-    validateSqliteBackupFile(backupPath);
+    validateSqliteBackupFile(targetBackupPath);
   }
 
   // Use distinct timestamped prefix so safety backup never overwrites the target backup file
@@ -346,9 +580,10 @@ export async function restoreBackup(backupPath: string): Promise<void> {
   console.log('Safety backup created:', safetyBackup);
 
   if (isJsonBackup) {
-    await restoreFullJsonSnapshot(backupPath);
+    await restoreFullJsonSnapshot(targetBackupPath);
   } else {
-    await replaceDatabaseFromBackup(backupPath);
+    await replaceDatabaseFromBackup(targetBackupPath);
+    await restoreUploadAssetsFromDbBackup(targetBackupPath).catch(() => {});
   }
 
   try {
@@ -363,7 +598,7 @@ export async function restoreBackup(backupPath: string): Promise<void> {
       'BACKUP_RESTORE',
       'Database',
       undefined,
-      `Database restored from ${isJsonBackup ? 'JSON' : 'SQLite'} backup: ${path.basename(backupPath)}`
+      `Database restored from ${isJsonBackup ? 'JSON' : 'SQLite'} backup: ${path.basename(targetBackupPath)}`
     );
   } catch {
     // Non-fatal if restored DB audit log table differs
@@ -371,8 +606,13 @@ export async function restoreBackup(backupPath: string): Promise<void> {
 }
 
 export async function selectBackupFile(): Promise<string | null> {
+  let defaultPath: string | undefined;
+  try {
+    defaultPath = await getBackupsPath();
+  } catch { /* ignore */ }
   const result = await dialog.showOpenDialog({
     title: 'Select Backup File',
+    defaultPath,
     filters: [
       { name: 'School Backups (JSON & SQLite)', extensions: ['json', 'db'] },
       { name: 'JSON Backup', extensions: ['json'] },

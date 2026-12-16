@@ -1308,10 +1308,17 @@ async function runSyncInternal(): Promise<LocalDataSyncResult> {
 
 // ==================== FULL JSON SNAPSHOT BACKUP & RESTORE ====================
 
+export interface JsonBackupAttachment {
+  originalPath: string;
+  relativePath: string;
+  base64: string;
+}
+
 export interface JsonBackupPayload {
   format: 'ckca-json-backup';
   version: number;
   exportedAt: string;
+  attachments?: JsonBackupAttachment[];
   tables: {
     systemConfigs: unknown[];
     schools: unknown[];
@@ -1341,6 +1348,155 @@ export interface JsonBackupPayload {
     receiptCounters: unknown[];
     admissionCounters: unknown[];
   };
+}
+
+function normalizeAttachmentKey(filePath: string): string {
+  const resolved = path.resolve(filePath);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function collectWalkedFiles(dirPath: string, results: string[] = []): string[] {
+  if (!fs.existsSync(dirPath)) return results;
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      collectWalkedFiles(full, results);
+    } else if (entry.isFile()) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+function collectJsonBackupAttachments(tables: {
+  schools: Array<Record<string, unknown>>;
+  schoolSettings: Array<Record<string, unknown>>;
+  teachers: Array<Record<string, unknown>>;
+  students: Array<Record<string, unknown>>;
+  admissions: Array<Record<string, unknown>>;
+  documents: Array<Record<string, unknown>>;
+}): JsonBackupAttachment[] {
+  const uploadsRoot = path.resolve(getUploadsPath());
+  const uploadsPrefix = uploadsRoot + path.sep;
+  const candidatePaths = new Set<string>();
+
+  const addIfLocal = (val: unknown) => {
+    if (typeof val !== 'string') return;
+    const trimmed = val.trim();
+    if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return;
+    }
+    candidatePaths.add(trimmed);
+  };
+
+  for (const s of tables.students) addIfLocal(s.photoPath);
+  for (const t of tables.teachers) addIfLocal(t.photoPath);
+  for (const a of tables.admissions) addIfLocal(a.photoPath);
+  for (const d of tables.documents) addIfLocal(d.filePath);
+  for (const sc of tables.schools) {
+    addIfLocal(sc.logoPath);
+    addIfLocal(sc.faviconPath);
+    addIfLocal(sc.signaturePath);
+    addIfLocal(sc.stampPath);
+  }
+  for (const ss of tables.schoolSettings) addIfLocal(ss.logoPath);
+  for (const f of collectWalkedFiles(uploadsRoot)) {
+    candidatePaths.add(f);
+  }
+
+  const seenResolved = new Set<string>();
+  const usedRelPaths = new Set<string>();
+  const attachments: JsonBackupAttachment[] = [];
+
+  for (const orig of candidatePaths) {
+    try {
+      const resolved = path.resolve(orig);
+      const key = normalizeAttachmentKey(resolved);
+      if (seenResolved.has(key)) continue;
+      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) continue;
+      seenResolved.add(key);
+
+      const isInsideUploads = process.platform === 'win32'
+        ? resolved.toLowerCase().startsWith(uploadsPrefix.toLowerCase())
+        : resolved.startsWith(uploadsPrefix);
+
+      let relPath = isInsideUploads
+        ? path.relative(uploadsRoot, resolved).replace(/\\/g, '/')
+        : `restored/${path.basename(resolved)}`;
+
+      if (!isInsideUploads && usedRelPaths.has(relPath.toLowerCase())) {
+        const ext = path.extname(resolved);
+        const base = path.basename(resolved, ext);
+        relPath = `restored/${base}-${usedRelPaths.size}${ext}`;
+      }
+      usedRelPaths.add(relPath.toLowerCase());
+
+      attachments.push({
+        originalPath: orig,
+        relativePath: relPath,
+        base64: fs.readFileSync(resolved).toString('base64'),
+      });
+    } catch {
+      // Skip unreadable file rather than failing entire backup
+    }
+  }
+
+  return attachments;
+}
+
+function restoreJsonBackupAttachments(attachments?: JsonBackupAttachment[]): Map<string, string> {
+  const uploadsRoot = path.resolve(getUploadsPath());
+  const uploadsPrefix = uploadsRoot + path.sep;
+  fs.mkdirSync(uploadsRoot, { recursive: true });
+  const pathMap = new Map<string, string>();
+
+  if (!Array.isArray(attachments)) return pathMap;
+
+  for (const att of attachments) {
+    try {
+      if (!att || typeof att.base64 !== 'string' || typeof att.relativePath !== 'string') continue;
+      const sanitizedRel = att.relativePath.replace(/\0/g, '').replace(/^[/\\]+/, '');
+      if (!sanitizedRel) continue;
+      const destPath = path.resolve(uploadsRoot, sanitizedRel);
+      const inside = process.platform === 'win32'
+        ? destPath.toLowerCase().startsWith(uploadsPrefix.toLowerCase())
+        : destPath.startsWith(uploadsPrefix);
+      if (!inside) continue;
+
+      fs.mkdirSync(path.dirname(destPath), { recursive: true });
+      fs.writeFileSync(destPath, Buffer.from(att.base64, 'base64'));
+
+      if (att.originalPath) {
+        pathMap.set(normalizeAttachmentKey(att.originalPath), destPath);
+      }
+      pathMap.set(normalizeAttachmentKey(destPath), destPath);
+    } catch {
+      // Continue restoring remaining attachments
+    }
+  }
+
+  return pathMap;
+}
+
+function remapRestoredFilePath(val: unknown, pathMap: Map<string, string>): unknown {
+  if (typeof val !== 'string') return val;
+  const trimmed = val.trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return val;
+  }
+  const mapped = pathMap.get(normalizeAttachmentKey(trimmed));
+  if (mapped) return mapped;
+
+  // Fallback: if stored path sits outside current uploads but matches an existing basename in uploads/
+  try {
+    if (!fs.existsSync(trimmed)) {
+      const uploadsRoot = path.resolve(getUploadsPath());
+      const base = path.basename(trimmed);
+      const match = collectWalkedFiles(uploadsRoot).find((f) => path.basename(f).toLowerCase() === base.toLowerCase());
+      if (match) return match;
+    }
+  } catch { /* ignore */ }
+  return val;
 }
 
 export async function exportFullJsonSnapshot(filePath: string): Promise<string> {
@@ -1403,10 +1559,20 @@ export async function exportFullJsonSnapshot(filePath: string): Promise<string> 
     db.admissionCounter.findMany(),
   ]);
 
+  const attachments = collectJsonBackupAttachments({
+    schools: schools as unknown as Array<Record<string, unknown>>,
+    schoolSettings: schoolSettings as unknown as Array<Record<string, unknown>>,
+    teachers: teachers as unknown as Array<Record<string, unknown>>,
+    students: students as unknown as Array<Record<string, unknown>>,
+    admissions: admissions as unknown as Array<Record<string, unknown>>,
+    documents: documents as unknown as Array<Record<string, unknown>>,
+  });
+
   const payload: JsonBackupPayload = {
     format: 'ckca-json-backup',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
+    attachments,
     tables: {
       systemConfigs,
       schools,
@@ -1483,6 +1649,28 @@ export async function restoreFullJsonSnapshot(backupPath: string): Promise<void>
   const t = payload.tables;
   const db = getPrismaClient();
 
+  const restoredPathMap = restoreJsonBackupAttachments(payload.attachments);
+
+  const remapFields = <T extends Record<string, unknown>>(rows: T[] | undefined, fields: string[]): T[] | undefined => {
+    if (!rows || rows.length === 0) return rows;
+    return rows.map((row) => {
+      const copy: Record<string, unknown> = { ...row };
+      for (const field of fields) {
+        if (field in copy) {
+          copy[field] = remapRestoredFilePath(copy[field], restoredPathMap);
+        }
+      }
+      return copy as T;
+    });
+  };
+
+  const remappedSchools = remapFields(t.schools as Record<string, unknown>[], ['logoPath', 'faviconPath', 'signaturePath', 'stampPath']);
+  const remappedSettings = remapFields(t.schoolSettings as Record<string, unknown>[], ['logoPath']);
+  const remappedTeachers = remapFields(t.teachers as Record<string, unknown>[], ['photoPath']);
+  const remappedStudents = remapFields(t.students as Record<string, unknown>[], ['photoPath']);
+  const remappedAdmissions = remapFields(t.admissions as Record<string, unknown>[], ['photoPath']);
+  const remappedDocuments = remapFields(t.documents as Record<string, unknown>[], ['filePath']);
+
   await db.$transaction(
     async (tx) => {
       // Delete in reverse foreign-key order
@@ -1516,19 +1704,19 @@ export async function restoreFullJsonSnapshot(backupPath: string): Promise<void>
 
       // Insert in forward foreign-key order
       await insertInChunks(t.systemConfigs as any[], (data) => tx.systemConfig.createMany({ data }));
-      await insertInChunks(t.schools as any[], (data) => tx.school.createMany({ data }));
+      await insertInChunks(remappedSchools as any[], (data) => tx.school.createMany({ data }));
       await insertInChunks(t.users as any[], (data) => tx.user.createMany({ data }));
       await insertInChunks(t.sessions as any[], (data) => tx.session.createMany({ data }));
       await insertInChunks(t.schoolFeatures as any[], (data) => tx.schoolFeature.createMany({ data }));
-      await insertInChunks(t.schoolSettings as any[], (data) => tx.schoolSetting.createMany({ data }));
+      await insertInChunks(remappedSettings as any[], (data) => tx.schoolSetting.createMany({ data }));
       await insertInChunks(t.gradingRules as any[], (data) => tx.gradingRule.createMany({ data }));
       await insertInChunks(t.feeCategories as any[], (data) => tx.feeCategory.createMany({ data }));
       await insertInChunks(t.academicYears as any[], (data) => tx.academicYear.createMany({ data }));
       await insertInChunks(t.classes as any[], (data) => tx.class.createMany({ data }));
-      await insertInChunks(t.teachers as any[], (data) => tx.teacher.createMany({ data }));
+      await insertInChunks(remappedTeachers as any[], (data) => tx.teacher.createMany({ data }));
       await insertInChunks(t.sections as any[], (data) => tx.section.createMany({ data }));
-      await insertInChunks(t.students as any[], (data) => tx.student.createMany({ data }));
-      await insertInChunks(t.admissions as any[], (data) => tx.admission.createMany({ data }));
+      await insertInChunks(remappedStudents as any[], (data) => tx.student.createMany({ data }));
+      await insertInChunks(remappedAdmissions as any[], (data) => tx.admission.createMany({ data }));
       await insertInChunks(t.subjects as any[], (data) => tx.subject.createMany({ data }));
       await insertInChunks(t.feeStructures as any[], (data) => tx.feeStructure.createMany({ data }));
       await insertInChunks(t.feeStructureItems as any[], (data) => tx.feeStructureItem.createMany({ data }));
@@ -1537,7 +1725,7 @@ export async function restoreFullJsonSnapshot(backupPath: string): Promise<void>
       await insertInChunks(t.attendances as any[], (data) => tx.attendance.createMany({ data }));
       await insertInChunks(t.exams as any[], (data) => tx.exam.createMany({ data }));
       await insertInChunks(t.results as any[], (data) => tx.result.createMany({ data }));
-      await insertInChunks(t.documents as any[], (data) => tx.document.createMany({ data }));
+      await insertInChunks(remappedDocuments as any[], (data) => tx.document.createMany({ data }));
       await insertInChunks(t.notifications as any[], (data) => tx.notification.createMany({ data }));
       await insertInChunks(t.auditLogs as any[], (data) => tx.auditLog.createMany({ data }));
       await insertInChunks(t.receiptCounters as any[], (data) => tx.receiptCounter.createMany({ data }));

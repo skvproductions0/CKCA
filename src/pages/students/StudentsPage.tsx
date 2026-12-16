@@ -1,13 +1,14 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Search, MoreVertical, Eye, Trash2, Users, Archive } from 'lucide-react';
+import { Plus, Search, MoreVertical, Eye, Trash2, Users, Archive, Printer, FileDown } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination, NameAvatar, TableCheckbox } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { Select } from '../../components/ui/Select';
-import { TypeConfirmDialog } from '../../components/ui/Modal';
+import { Modal, TypeConfirmDialog } from '../../components/ui/Modal';
 import { formatCurrency, apiCall } from '../../utils/helpers';
+import { generateUnpaidStudentsPDF, printUnpaidStudentsReport, UnpaidClassGroupPDF } from '../../utils/pdf';
 import { Student } from '../../types';
 
 /* ── 3-dot action menu per row ─────────────────────────────────────────── */
@@ -59,9 +60,16 @@ function RowMenu({ onView, onDelete }: {
   );
 }
 
+interface ClassOption {
+  id: string;
+  name: string;
+  numericOrder?: number;
+  sections?: { id: string; name: string }[];
+}
+
 /* ── Main page ─────────────────────────────────────────────────────────── */
 export default function StudentsPage() {
-  const { academicYear } = useApp();
+  const { academicYear, academicYears, schoolSettings } = useApp();
   const { success, error: showError } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -73,11 +81,20 @@ export default function StudentsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
+  const [classes, setClasses] = useState<ClassOption[]>([]);
   const [deleteStudent, setDeleteStudent] = useState<Student | null>(null);
   const [permanentDeleteMode, setPermanentDeleteMode] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  // Class-wise Unpaid Fees Report modal state
+  const [showUnpaidModal, setShowUnpaidModal] = useState(false);
+  const [unpaidClassId, setUnpaidClassId] = useState('');
+  const [unpaidSectionId, setUnpaidSectionId] = useState('');
+  const [unpaidYearId, setUnpaidYearId] = useState('');
+  const [unpaidMode, setUnpaidMode] = useState<'all_due' | 'zero_paid' | 'include_unassigned'>('all_due');
+  const [unpaidLoading, setUnpaidLoading] = useState(false);
+  const [unpaidStudentsRaw, setUnpaidStudentsRaw] = useState<Student[]>([]);
 
   const toggleSelect = (rowId: string) =>
     setSelectedIds((prev) => (prev.includes(rowId) ? prev.filter((x) => x !== rowId) : [...prev, rowId]));
@@ -90,9 +107,122 @@ export default function StudentsPage() {
   const loadClasses = async () => {
     try {
       const data = await apiCall(() => window.api.classes.list());
-      setClasses((data as { id: string; name: string }[]));
+      setClasses((data as ClassOption[]));
     } catch { /* ignore */ }
   };
+
+  const loadUnpaidStudents = useCallback(async () => {
+    setUnpaidLoading(true);
+    try {
+      const res = await apiCall(() => window.api.students.list({
+        classId: unpaidClassId || undefined,
+        sectionId: unpaidSectionId || undefined,
+        academicYearId: unpaidYearId || undefined,
+        status: 'ACTIVE',
+        feeStatus: 'pending',
+        page: 1,
+        limit: 5000,
+      })) as { students: Student[] };
+      setUnpaidStudentsRaw(res.students || []);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to load unpaid fee list');
+    } finally {
+      setUnpaidLoading(false);
+    }
+  }, [unpaidClassId, unpaidSectionId, unpaidYearId, showError]);
+
+  useEffect(() => {
+    if (showUnpaidModal) {
+      loadUnpaidStudents();
+    }
+  }, [showUnpaidModal, loadUnpaidStudents]);
+
+  const unpaidSelectedClass = classes.find(c => c.id === unpaidClassId);
+
+  const unpaidClassGroups: UnpaidClassGroupPDF[] = useMemo(() => {
+    const filtered = unpaidStudentsRaw.filter((s) => {
+      const pending = s.pendingFeePaise || 0;
+      const paid = s.paidFeePaise || 0;
+      const hasFee = s.hasFeeRecord ?? (pending > 0);
+      if (unpaidMode === 'zero_paid') {
+        return hasFee && pending > 0 && paid === 0;
+      }
+      if (unpaidMode === 'include_unassigned') {
+        return !hasFee || pending > 0;
+      }
+      return hasFee && pending > 0;
+    });
+
+    const classOrderMap = new Map<string, number>();
+    classes.forEach((c, idx) => classOrderMap.set(c.id, c.numericOrder ?? idx + 1));
+
+    const grouped = new Map<string, { sortOrder: number; label: string; items: Student[] }>();
+    for (const st of filtered) {
+      const clsId = st.class?.id || st.classId || 'UNASSIGNED';
+      const rawName = st.class?.name?.trim();
+      const label = rawName
+        ? `Class ${rawName.replace(/^(class\s+)+/i, '') || rawName}`
+        : 'Unassigned Class';
+      const sortOrder = st.class?.numericOrder ?? classOrderMap.get(clsId) ?? 9999;
+
+      if (!grouped.has(clsId)) {
+        grouped.set(clsId, { sortOrder, label, items: [] });
+      }
+      grouped.get(clsId)!.items.push(st);
+    }
+
+    return Array.from(grouped.values())
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label))
+      .map((grp) => ({
+        className: grp.label,
+        students: grp.items
+          .sort((a, b) => {
+            const secCmp = (a.section?.name || '').localeCompare(b.section?.name || '');
+            if (secCmp !== 0) return secCmp;
+            const rA = Number(a.rollNumber);
+            const rB = Number(b.rollNumber);
+            if (!Number.isNaN(rA) && !Number.isNaN(rB) && rA !== rB) return rA - rB;
+            const rollCmp = (a.rollNumber || '').localeCompare(b.rollNumber || '');
+            if (rollCmp !== 0) return rollCmp;
+            return a.name.localeCompare(b.name);
+          })
+          .map((s) => ({
+            rollNumber: s.rollNumber,
+            admissionNumber: s.admissionNumber,
+            name: s.name,
+            fatherName: s.fatherName,
+            sectionName: s.section?.name,
+            phone: s.phone || s.fatherMobile,
+            totalFeePaise: s.totalFeePaise ?? (s.pendingFeePaise || 0),
+            paidFeePaise: s.paidFeePaise ?? 0,
+            pendingFeePaise: s.pendingFeePaise || 0,
+            hasFeeRecord: s.hasFeeRecord ?? ((s.pendingFeePaise || 0) > 0),
+          })),
+      }));
+  }, [unpaidStudentsRaw, unpaidMode, classes]);
+
+  const unpaidSummary = useMemo(() => {
+    const count = unpaidClassGroups.reduce((acc, g) => acc + g.students.length, 0);
+    const duePaise = unpaidClassGroups.reduce(
+      (acc, g) => acc + g.students.reduce((s, st) => s + st.pendingFeePaise, 0),
+      0
+    );
+    return { count, classesCount: unpaidClassGroups.length, duePaise };
+  }, [unpaidClassGroups]);
+
+  const unpaidSubtitle = useMemo(() => {
+    const yr = academicYears.find(y => y.id === unpaidYearId)?.name || 'All Sessions';
+    const cls = unpaidSelectedClass
+      ? `Class ${unpaidSelectedClass.name.replace(/^(class\s+)+/i, '') || unpaidSelectedClass.name}`
+      : 'All Classes (Class-wise)';
+    const modeLabel =
+      unpaidMode === 'zero_paid'
+        ? 'Unpaid Only (Rs. 0 Paid)'
+        : unpaidMode === 'include_unassigned'
+          ? 'Pending Dues + Fee Not Assigned'
+          : 'All Pending Dues';
+    return `Session: ${yr} | ${cls} | ${modeLabel}`;
+  }, [academicYears, unpaidYearId, unpaidSelectedClass, unpaidMode]);
 
   const loadStudents = async () => {
     setLoading(true);
@@ -156,7 +286,18 @@ export default function StudentsPage() {
         title="Students"
         subtitle="Manage student records"
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setUnpaidClassId(classFilter || '');
+                setUnpaidSectionId('');
+                setShowUnpaidModal(true);
+              }}
+            >
+              <Printer className="w-4 h-4 text-primary" />
+              Unpaid Fees List
+            </Button>
             <Button variant="secondary" onClick={() => navigate('/students/deleted')}>
               <Archive className="w-4 h-4 text-[var(--status-warning-fg)]" />
               Recycle Bin
@@ -233,7 +374,12 @@ export default function StudentsPage() {
                             ariaLabel={`Select ${student.name}`}
                           />
                         </td>
-                        <td className="p-4 font-mono text-xs text-ink-secondary">{student.admissionNumber}</td>
+                        <td className="p-4 font-mono text-xs text-ink-secondary">
+                          <div>{student.admissionNumber}</div>
+                          {student.rollNumber && (
+                            <div className="text-[11px] text-ink-muted">Roll: {student.rollNumber}</div>
+                          )}
+                        </td>
                         <td className="p-4">
                           <div className="flex items-center gap-3">
                             <NameAvatar name={student.name} photoPath={student.photoPath} tone="purple" />
@@ -272,6 +418,155 @@ export default function StudentsPage() {
           </>
         )}
       </div>
+
+      {/* Class-wise Unpaid Fees Print / Export Modal */}
+      <Modal
+        isOpen={showUnpaidModal}
+        onClose={() => setShowUnpaidModal(false)}
+        title="Class-wise Unpaid Fees List"
+        size="xl"
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-3.5 rounded-xl bg-surface-muted border border-subtle">
+            <Select
+              label="Class"
+              placeholder="All Classes (Class-wise)"
+              options={classes.map(c => ({ value: c.id, label: `Class ${c.name.replace(/^(class\s+)+/i, '') || c.name}` }))}
+              value={unpaidClassId}
+              onChange={(e) => {
+                setUnpaidClassId(e.target.value);
+                setUnpaidSectionId('');
+              }}
+            />
+            <Select
+              label="Section"
+              placeholder="All Sections"
+              options={(unpaidSelectedClass?.sections || []).map(s => ({ value: s.id, label: `Section ${s.name}` }))}
+              value={unpaidSectionId}
+              onChange={(e) => setUnpaidSectionId(e.target.value)}
+            />
+            <Select
+              label="Academic Session"
+              placeholder="All Sessions"
+              options={academicYears.map(y => ({ value: y.id, label: `${y.name}${y.isCurrent ? ' (Active)' : ''}` }))}
+              value={unpaidYearId}
+              onChange={(e) => setUnpaidYearId(e.target.value)}
+            />
+            <Select
+              label="Fee Status"
+              options={[
+                { value: 'all_due', label: 'All Pending Dues (> ₹0)' },
+                { value: 'zero_paid', label: 'Not Paid at All (₹0 Paid)' },
+                { value: 'include_unassigned', label: 'Include Fee Not Assigned' },
+              ]}
+              value={unpaidMode}
+              onChange={(e) => setUnpaidMode(e.target.value as 'all_due' | 'zero_paid' | 'include_unassigned')}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-primary-soft border border-subtle text-xs sm:text-sm">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="font-semibold text-ink">
+                Unpaid Students: <span className="text-primary">{unpaidSummary.count}</span>
+              </span>
+              <span className="font-semibold text-ink">
+                Classes: <span className="text-primary">{unpaidSummary.classesCount}</span>
+              </span>
+              <span className="font-semibold text-ink">
+                Total Pending Due: <span className="text-[var(--status-warning-fg)]">{formatCurrency(unpaidSummary.duePaise)}</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={unpaidLoading || unpaidClassGroups.length === 0}
+                onClick={() => generateUnpaidStudentsPDF(unpaidClassGroups, schoolSettings, unpaidSubtitle)}
+              >
+                <FileDown className="w-4 h-4" /> Download PDF
+              </Button>
+              <Button
+                size="sm"
+                disabled={unpaidLoading || unpaidClassGroups.length === 0}
+                onClick={() => printUnpaidStudentsReport(unpaidClassGroups, schoolSettings, unpaidSubtitle)}
+              >
+                <Printer className="w-4 h-4" /> Print List
+              </Button>
+            </div>
+          </div>
+
+          {unpaidLoading ? (
+            <LoadingSpinner message="Loading class-wise unpaid students..." />
+          ) : unpaidClassGroups.length === 0 ? (
+            <div className="text-center py-10 text-sm text-ink-muted bg-surface-muted rounded-xl border border-subtle">
+              No students with pending fees found for the selected filters.
+            </div>
+          ) : (
+            <div className="space-y-4 max-h-[55vh] overflow-y-auto scrollbar-subtle pr-1">
+              {unpaidClassGroups.map((grp) => {
+                const classDue = grp.students.reduce((sum, st) => sum + st.pendingFeePaise, 0);
+                return (
+                  <div key={grp.className} className="border border-subtle rounded-xl overflow-hidden bg-surface">
+                    <div className="flex items-center justify-between px-4 py-2.5 bg-primary-soft border-b border-subtle">
+                      <h4 className="font-semibold text-sm text-primary">
+                        {grp.className} ({grp.students.length} {grp.students.length === 1 ? 'student' : 'students'})
+                      </h4>
+                      <span className="text-xs font-semibold text-[var(--status-warning-fg)]">
+                        Class Due: {formatCurrency(classDue)}
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="table-head">
+                          <tr>
+                            <th className="text-left p-2.5">#</th>
+                            <th className="text-left p-2.5">Roll No</th>
+                            <th className="text-left p-2.5">Adm No</th>
+                            <th className="text-left p-2.5">Student Name</th>
+                            <th className="text-left p-2.5">Sec</th>
+                            <th className="text-left p-2.5">Phone</th>
+                            <th className="text-right p-2.5">Total Fee</th>
+                            <th className="text-right p-2.5">Paid</th>
+                            <th className="text-right p-2.5">Pending Due</th>
+                            <th className="text-center p-2.5">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {grp.students.map((st, idx) => (
+                            <tr key={`${grp.className}-${st.admissionNumber}-${idx}`} className="table-row">
+                              <td className="p-2.5 text-ink-muted">{idx + 1}</td>
+                              <td className="p-2.5 font-mono font-semibold text-ink">{st.rollNumber || '-'}</td>
+                              <td className="p-2.5 font-mono text-ink-secondary">{st.admissionNumber}</td>
+                              <td className="p-2.5">
+                                <div className="font-semibold text-ink">{st.name}</div>
+                                {st.fatherName && <div className="text-[11px] text-ink-muted">S/O {st.fatherName}</div>}
+                              </td>
+                              <td className="p-2.5 text-ink-secondary">{st.sectionName || '-'}</td>
+                              <td className="p-2.5 text-ink-secondary">{st.phone || '-'}</td>
+                              <td className="p-2.5 text-right font-mono">{st.hasFeeRecord ? formatCurrency(st.totalFeePaise) : '-'}</td>
+                              <td className="p-2.5 text-right font-mono text-[var(--status-success-fg)]">{st.hasFeeRecord ? formatCurrency(st.paidFeePaise) : '-'}</td>
+                              <td className="p-2.5 text-right font-mono font-semibold text-[var(--status-warning-fg)]">{st.hasFeeRecord ? formatCurrency(st.pendingFeePaise) : '-'}</td>
+                              <td className="p-2.5 text-center">
+                                {!st.hasFeeRecord ? (
+                                  <Badge variant="gray">No Fee Set</Badge>
+                                ) : st.paidFeePaise > 0 ? (
+                                  <Badge variant="warning">Partial</Badge>
+                                ) : (
+                                  <Badge variant="danger">Unpaid</Badge>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </Modal>
 
       {/* Type-to-confirm delete dialog */}
       <TypeConfirmDialog

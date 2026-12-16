@@ -60,6 +60,53 @@ export async function getStudents(filters: StudentFilters = {}, schoolId?: strin
     where.status = { not: 'ARCHIVED' };
   }
 
+  const computeFeeSummary = (
+    fees: Array<{ totalPaise: number; paidPaise: number; discountPaise?: number; previousDuePaise?: number }>
+  ) => {
+    if (!fees || fees.length === 0) {
+      return { totalFeePaise: 0, paidFeePaise: 0, pendingFeePaise: 0, hasFeeRecord: false };
+    }
+    const totalFeePaise = fees.reduce(
+      (sum, f) => sum + f.totalPaise + (f.previousDuePaise || 0) - (f.discountPaise || 0),
+      0
+    );
+    const paidFeePaise = fees.reduce((sum, f) => sum + f.paidPaise, 0);
+    const pendingFeePaise = Math.max(0, totalFeePaise - paidFeePaise);
+    return { totalFeePaise, paidFeePaise, pendingFeePaise, hasFeeRecord: true };
+  };
+
+  if (filters.feeStatus) {
+    const allStudents = await db.student.findMany({
+      where,
+      include: {
+        class: true,
+        section: true,
+        academicYear: true,
+        studentFees: filters.academicYearId
+          ? { where: { academicYearId: filters.academicYearId } }
+          : true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const filteredStudents = allStudents
+      .map(s => ({ ...s, ...computeFeeSummary(s.studentFees) }))
+      .filter(s => {
+        if (!s.hasFeeRecord) return filters.feeStatus === 'pending';
+        if (filters.feeStatus === 'paid') return s.pendingFeePaise <= 0;
+        if (filters.feeStatus === 'partial') return s.pendingFeePaise > 0 && s.paidFeePaise > 0;
+        return s.pendingFeePaise > 0;
+      });
+
+    const filteredTotal = filteredStudents.length;
+    return {
+      students: filteredStudents.slice(skip, skip + limit),
+      total: filteredTotal,
+      page,
+      totalPages: Math.max(1, Math.ceil(filteredTotal / limit)),
+    };
+  }
+
   const [students, total] = await Promise.all([
     db.student.findMany({
       where,
@@ -78,27 +125,10 @@ export async function getStudents(filters: StudentFilters = {}, schoolId?: strin
     db.student.count({ where }),
   ]);
 
-  const computePending = (fee?: { totalPaise: number; paidPaise: number; discountPaise?: number; previousDuePaise?: number }) => {
-    if (!fee) return 0;
-    return Math.max(0, fee.totalPaise + (fee.previousDuePaise || 0) - fee.paidPaise - (fee.discountPaise || 0));
-  };
-
-  let filteredStudents = students;
-  if (filters.feeStatus) {
-    filteredStudents = students.filter(s => {
-      const fee = s.studentFees[0];
-      if (!fee) return filters.feeStatus === 'pending';
-      const pending = computePending(fee);
-      if (filters.feeStatus === 'paid') return pending <= 0;
-      if (filters.feeStatus === 'partial') return pending > 0 && fee.paidPaise > 0;
-      return pending > 0;
-    });
-  }
-
   return {
-    students: filteredStudents.map(s => ({
+    students: students.map(s => ({
       ...s,
-      pendingFeePaise: computePending(s.studentFees[0]),
+      ...computeFeeSummary(s.studentFees),
     })),
     total,
     page,
