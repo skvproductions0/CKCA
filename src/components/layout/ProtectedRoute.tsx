@@ -22,7 +22,7 @@ export function ProtectedRoute({ permission, featureId }: ProtectedRouteProps) {
     return <Navigate to="/creator/dashboard" replace />;
   }
 
-  if (permission && user && !hasPermission(user.role, permission)) {
+  if (permission && user && !hasPermission(user, permission, 'read')) {
     return <Navigate to="/dashboard" replace />;
   }
 

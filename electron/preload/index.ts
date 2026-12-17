@@ -211,6 +211,7 @@ const api = {
     updateSchool: (data: unknown) => ipcRenderer.invoke('settings:school:update', data),
     getUsers: () => ipcRenderer.invoke('settings:users'),
     updateUser: (id: string, data: unknown) => ipcRenderer.invoke('settings:users:update', id, data),
+    deleteUser: (id: string) => ipcRenderer.invoke('settings:users:delete', id),
   },
 
   audit: {

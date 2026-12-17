@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Plus, Edit, Trash2, Ticket } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
@@ -12,6 +13,7 @@ import { formatDate, apiCall } from '../../utils/helpers';
 
 export default function ExaminationsPage() {
   const { academicYear, schoolSettings } = useApp();
+  const { can } = useAuth();
   const { success, error: showError } = useToast();
   const [exams, setExams] = useState<Record<string, unknown>[]>([]);
   const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
@@ -114,7 +116,7 @@ export default function ExaminationsPage() {
 
   return (
     <div>
-      <PageHeader title="Examinations" subtitle="Manage exams and schedules" actions={<Button onClick={openAddModal}><Plus className="w-4 h-4" /> Create Exam</Button>} />
+      <PageHeader title="Examinations" subtitle="Manage exams and schedules" actions={can('exams', 'create') ? <Button onClick={openAddModal}><Plus className="w-4 h-4" /> Create Exam</Button> : undefined} />
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {exams.map(ex => {
@@ -128,22 +130,26 @@ export default function ExaminationsPage() {
                   <p className="text-sm mt-3">{formatDate(ex.startDate as string)} — {formatDate(ex.endDate as string)}</p>
                 </div>
                 <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(ex)}
-                    className="p-1.5 rounded-lg text-ink-muted hover:text-primary hover:bg-surface-hover"
-                    title="Edit Exam"
-                  >
-                    <Edit className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteId(ex.id as string)}
-                    className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)]"
-                    title="Delete Exam"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {can('exams', 'update') && (
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(ex)}
+                      className="p-1.5 rounded-lg text-ink-muted hover:text-primary hover:bg-surface-hover"
+                      title="Edit Exam"
+                    >
+                      <Edit className="w-4 h-4" />
+                    </button>
+                  )}
+                  {can('exams', 'delete') && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteId(ex.id as string)}
+                      className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)]"
+                      title="Delete Exam"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="pt-3 border-t border-subtle flex justify-end">

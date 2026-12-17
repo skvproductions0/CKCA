@@ -3,6 +3,8 @@ import { createAuditLog, hashPassword } from './auth.service';
 import { getErrorMessage } from '../utils/helpers';
 import { checkSchoolLimits, getEffectiveSchoolFeatures } from './feature.service';
 import { scheduleLocalDataSync } from './localDataSync.service';
+import { recordAdmissionFeePayments, AdmissionFeeItemInput } from './fee.service';
+import { normalizePermissionsMap, parseUserPermissions } from '../../shared/permissions';
 
 export async function getSchoolSettings(schoolId?: string) {
   const db = getPrismaClient();
@@ -139,12 +141,16 @@ export async function getUsers(schoolId?: string) {
     },
     select: {
       id: true, username: true, email: true, fullName: true,
-      role: true, isActive: true, lastLoginAt: true, createdAt: true,
+      role: true, permissionsJson: true, isActive: true, lastLoginAt: true, createdAt: true,
       schoolId: true,
     },
     orderBy: { createdAt: 'desc' },
   });
-  return users;
+  return users.map(({ permissionsJson, ...u }) => ({
+    ...u,
+    hasCustomPermissions: Boolean(permissionsJson),
+    permissions: parseUserPermissions(u.role, permissionsJson),
+  }));
 }
 
 export async function updateUser(id: string, data: Record<string, unknown>, userId: string, schoolId?: string) {
@@ -187,17 +193,57 @@ export async function updateUser(id: string, data: Record<string, unknown>, user
     }
     updateData.passwordHash = await hashPassword(data.password.trim());
   }
+  const effectiveRole = typeof data.role === 'string' ? data.role : targetUser.role;
+  if (data.permissions === null) {
+    updateData.permissionsJson = null;
+  } else if (data.permissions && typeof data.permissions === 'object') {
+    updateData.permissionsJson = JSON.stringify(
+      normalizePermissionsMap(data.permissions, effectiveRole)
+    );
+  }
 
   const user = await db.user.update({
     where: { id },
     data: updateData as UserUpdateInput,
     select: {
       id: true, username: true, email: true, fullName: true,
-      role: true, isActive: true, lastLoginAt: true, createdAt: true,
+      role: true, permissionsJson: true, isActive: true, lastLoginAt: true, createdAt: true,
     },
   });
   await createAuditLog(userId, 'USER_UPDATED', 'User', id, `Updated user: ${user.username}`, targetUser.schoolId);
-  return user;
+  const { permissionsJson, ...safeUser } = user;
+  return {
+    ...safeUser,
+    hasCustomPermissions: Boolean(permissionsJson),
+    permissions: parseUserPermissions(user.role, permissionsJson),
+  };
+}
+
+export async function deleteUser(id: string, actorUserId: string, schoolId?: string) {
+  const db = getPrismaClient();
+  const targetUser = await db.user.findUnique({ where: { id } });
+  if (!targetUser || targetUser.deletedAt) throw new Error('User not found.');
+  if (targetUser.role === 'CREATOR') {
+    throw new Error('Creator account cannot be deleted.');
+  }
+  if (targetUser.id === actorUserId) {
+    throw new Error('You cannot delete your own account.');
+  }
+  if (schoolId && targetUser.schoolId && targetUser.schoolId !== schoolId) {
+    throw new Error('Access denied. You cannot delete users from another school.');
+  }
+
+  await db.$transaction(async (tx) => {
+    await tx.session.deleteMany({ where: { userId: id } });
+    await tx.user.update({
+      where: { id },
+      data: { isActive: false, deletedAt: new Date() },
+    });
+  });
+
+  await createAuditLog(actorUserId, 'USER_DELETED', 'User', id, `Deleted user: ${targetUser.username}`, targetUser.schoolId);
+  scheduleLocalDataSync();
+  return { success: true, id };
 }
 
 export async function getAuditLogs(filters: { page?: number; limit?: number; action?: string; schoolId?: string } = {}, schoolId?: string) {
@@ -560,12 +606,21 @@ export async function createAdmissionWizard(data: Record<string, unknown>, userI
       });
     }
 
-    if (!draft && fee && Number(fee.amount) > 0 && studentId) {
-      const feeAmountPaise = Math.round(Number(fee.amount) * 100);
-      const discountPaise = Math.round(Number(fee.discount) * 100);
-      const paidPaise = Math.round(Number(fee.paidAmount) * 100);
+    if (!draft && fee && (Number(fee.amount) > 0 || Number(fee.paidAmount) > 0 || (Array.isArray(fee.items) && fee.items.length > 0)) && studentId) {
+      const feeItems = Array.isArray(fee.items) ? (fee.items as AdmissionFeeItemInput[]) : undefined;
+      const computedAmountRupees =
+        feeItems && feeItems.length > 0
+          ? feeItems.reduce((sum, it) => sum + Number(it.totalAmount || it.paidAmount || 0), 0)
+          : Number(fee.amount || 0);
+      const computedPaidRupees =
+        feeItems && feeItems.length > 0
+          ? feeItems.reduce((sum, it) => sum + Number(it.paidAmount || 0), 0)
+          : Number(fee.paidAmount || 0);
+
+      const feeAmountPaise = Math.round(computedAmountRupees * 100);
+      const discountPaise = Math.round(Number(fee.discount || 0) * 100);
+      const paidPaise = Math.round(computedPaidRupees * 100);
       const totalPaise = Math.max(0, feeAmountPaise - discountPaise);
-      const balancePaise = Math.max(0, totalPaise - paidPaise);
 
       await tx.studentFee.create({
         data: {
@@ -579,34 +634,20 @@ export async function createAdmissionWizard(data: Record<string, unknown>, userI
       });
 
       if (paidPaise > 0) {
-        let validCollectedById: string | null = null;
-        if (userId) {
-          const user = await tx.user.findUnique({ where: { id: userId } });
-          if (user) validCollectedById = user.id;
-        }
-
-        let validFeeCategoryId: string | null = null;
-        if (feeCategoryId) {
-          const cat = await tx.feeCategory.findUnique({ where: { id: feeCategoryId } });
-          if (cat) validFeeCategoryId = cat.id;
-        }
-
-        await tx.feePayment.create({
-          data: {
-            schoolId: targetSchoolId,
-            receiptNumber: `RCPT-${year}-${String(newCounter).padStart(4, '0')}`,
-            studentId: studentId as string,
-            academicYearId,
-            feeCategoryId: validFeeCategoryId,
-            amountPaise: paidPaise,
-            paymentDate: new Date(),
-            paymentMethod: (fee.paymentMethod as string) || 'CASH',
-            previousDuePaise: 0,
-            currentDuePaise: balancePaise,
-            remarks: (fee.paymentReference as string) || null,
-            collectedById: validCollectedById,
-            status: 'COMPLETED',
-          },
+        const paymentDateVal = fee.paymentDate ? new Date(fee.paymentDate as string) : new Date();
+        await recordAdmissionFeePayments(tx, {
+          schoolId: targetSchoolId,
+          studentId: studentId as string,
+          academicYearId,
+          year,
+          initialTotalDuePaise: totalPaise,
+          paymentMethod: (fee.paymentMethod as string) || 'CASH',
+          paymentDate: isNaN(paymentDateVal.getTime()) ? new Date() : paymentDateVal,
+          remarks: (fee.paymentReference as string) || 'Admission fee payment',
+          collectedById: userId,
+          fallbackCategoryId: feeCategoryId || undefined,
+          fallbackPaidPaise: paidPaise,
+          items: feeItems,
         });
       }
     }
@@ -794,10 +835,20 @@ export async function approveAdmission(id: string, userId: string, schoolId?: st
         }
       }
 
-      if (metaFee && Number(metaFee.amount) > 0) {
-        totalPaise = Math.round(Number(metaFee.amount) * 100);
+      const metaItems = metaFee && Array.isArray(metaFee.items) ? (metaFee.items as AdmissionFeeItemInput[]) : undefined;
+      if (metaFee && (Number(metaFee.amount) > 0 || Number(metaFee.paidAmount) > 0 || (metaItems && metaItems.length > 0))) {
+        const computedAmountRupees =
+          metaItems && metaItems.length > 0
+            ? metaItems.reduce((sum, it) => sum + Number(it.totalAmount || it.paidAmount || 0), 0)
+            : Number(metaFee.amount || 0);
+        const computedPaidRupees =
+          metaItems && metaItems.length > 0
+            ? metaItems.reduce((sum, it) => sum + Number(it.paidAmount || 0), 0)
+            : Number(metaFee.paidAmount || 0);
+
+        totalPaise = Math.round(computedAmountRupees * 100);
         discountPaise = Math.round(Number(metaFee.discount || 0) * 100);
-        paidPaise = Math.round(Number(metaFee.paidAmount || 0) * 100);
+        paidPaise = Math.round(computedPaidRupees * 100);
       }
 
       await tx.studentFee.create({
@@ -813,43 +864,21 @@ export async function approveAdmission(id: string, userId: string, schoolId?: st
       });
 
       if (paidPaise > 0 && metaFee) {
-        let rc = await tx.receiptCounter.findFirst({
-          where: { year, ...(targetSchoolId ? { schoolId: targetSchoolId } : {}) },
-        });
-        if (!rc) {
-          rc = await tx.receiptCounter.create({ data: { year, counter: 0, schoolId: targetSchoolId } });
-        }
-        const nextRc = rc.counter + 1;
-        await tx.receiptCounter.update({ where: { id: rc.id }, data: { counter: nextRc } });
-
-        let validFeeCategoryId: string | null = null;
-        if (typeof metaFee.feeCategoryId === 'string' && metaFee.feeCategoryId.trim()) {
-          const cat = await tx.feeCategory.findUnique({ where: { id: metaFee.feeCategoryId.trim() } });
-          if (cat) validFeeCategoryId = cat.id;
-        }
-        let validCollectorId: string | null = null;
-        if (userId) {
-          const collector = await tx.user.findUnique({ where: { id: userId } });
-          if (collector) validCollectorId = collector.id;
-        }
-
         const netDue = Math.max(0, totalPaise - discountPaise);
-        await tx.feePayment.create({
-          data: {
-            schoolId: targetSchoolId,
-            receiptNumber: `REC-${year}-${String(nextRc).padStart(5, '0')}`,
-            studentId: createdStudent.id,
-            academicYearId: finalAcademicYearId,
-            feeCategoryId: validFeeCategoryId,
-            amountPaise: paidPaise,
-            paymentDate: new Date(),
-            paymentMethod: (metaFee.paymentMethod as string) || 'CASH',
-            previousDuePaise: netDue,
-            currentDuePaise: Math.max(0, netDue - paidPaise),
-            remarks: (metaFee.paymentReference as string) || 'Admission fee payment',
-            collectedById: validCollectorId,
-            status: 'COMPLETED',
-          },
+        const paymentDateVal = metaFee.paymentDate ? new Date(metaFee.paymentDate as string) : new Date();
+        await recordAdmissionFeePayments(tx, {
+          schoolId: targetSchoolId,
+          studentId: createdStudent.id,
+          academicYearId: finalAcademicYearId,
+          year,
+          initialTotalDuePaise: netDue,
+          paymentMethod: (metaFee.paymentMethod as string) || 'CASH',
+          paymentDate: isNaN(paymentDateVal.getTime()) ? new Date() : paymentDateVal,
+          remarks: (metaFee.paymentReference as string) || 'Admission fee payment',
+          collectedById: userId,
+          fallbackCategoryId: typeof metaFee.feeCategoryId === 'string' ? metaFee.feeCategoryId.trim() : undefined,
+          fallbackPaidPaise: paidPaise,
+          items: metaItems,
         });
       }
     }

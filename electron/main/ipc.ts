@@ -13,6 +13,7 @@ import * as featureService from '../../server/services/feature.service';
 import * as sessionService from '../../server/services/session.service';
 import * as systemService from '../../server/services/system.service';
 import * as operationsService from '../../server/services/operations.service';
+import { CrudAction, UserPermissionsMap } from '../../shared/permissions';
 
 type IpcHandler = (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>;
 
@@ -20,6 +21,7 @@ interface SessionData {
   token: string;
   userId: string;
   role: string;
+  permissions?: UserPermissionsMap;
   schoolId?: string | null;
   impersonatedSchoolId?: string | null;
 }
@@ -39,10 +41,14 @@ function getEffectiveSchoolId(event: IpcMainInvokeEvent): string | undefined {
   return session.schoolId || undefined;
 }
 
-function requireAuth(event: IpcMainInvokeEvent, permission?: string) {
+function requireAuth(
+  event: IpcMainInvokeEvent,
+  permission?: string,
+  action: CrudAction | 'write' = 'read'
+) {
   const session = getSession(event);
   if (!session) throw new Error('Not authenticated. Please login.');
-  if (permission && !hasPermission(session.role, permission)) {
+  if (permission && !hasPermission(session.role, permission, action, session.permissions)) {
     throw new Error('You do not have permission to perform this action.');
   }
   return session;
@@ -56,11 +62,27 @@ function requireCreator(event: IpcMainInvokeEvent) {
   return session;
 }
 
-function handle(channel: string, handler: IpcHandler, permission?: string) {
+function handle(
+  channel: string,
+  handler: IpcHandler,
+  permission?: string,
+  action: CrudAction | 'write' = 'read'
+) {
   ipcMain.handle(channel, async (event, ...args) => {
     try {
       if (channel !== 'auth:login' && channel !== 'auth:validate') {
-        const session = requireAuth(event, permission);
+        const session =
+          channel === 'fees:reports' && args[0] === 'pending'
+            ? (() => {
+                const s = requireAuth(event);
+                const canFees = hasPermission(s.role, 'fees', 'read', s.permissions);
+                const canReports = hasPermission(s.role, 'reports', 'read', s.permissions);
+                if (!canFees && !canReports) {
+                  throw new Error('You do not have permission to perform this action.');
+                }
+                return s;
+              })()
+            : requireAuth(event, permission, action);
         const mappedFeature = featureService.CHANNEL_FEATURE_MAP[channel];
         if (mappedFeature && session.role !== 'CREATOR') {
           const effectiveSchoolId = getEffectiveSchoolId(event);
@@ -90,6 +112,7 @@ export function registerIpcHandlers(): void {
       token: result.token,
       userId: result.user.id,
       role: result.user.role,
+      permissions: result.user.permissions,
       schoolId: result.user.schoolId || (result as any).school?.id || null,
       impersonatedSchoolId: null,
     });
@@ -113,6 +136,7 @@ export function registerIpcHandlers(): void {
         token: token as string,
         userId: user.id,
         role: user.role,
+        permissions: user.permissions,
         schoolId: user.schoolId || null,
         impersonatedSchoolId: existing?.impersonatedSchoolId || null,
       });
@@ -123,7 +147,7 @@ export function registerIpcHandlers(): void {
   });
 
   handle('auth:createUser', async (event, data: unknown) => {
-    const session = requireAuth(event, '*');
+    const session = requireAuth(event, 'settings', 'create');
     const effectiveSchoolId = getEffectiveSchoolId(event);
     const schoolId = session.role === 'CREATOR' ? ((data as any)?.schoolId || effectiveSchoolId) : effectiveSchoolId;
     const payload = { ...(data as object), schoolId };
@@ -380,268 +404,294 @@ export function registerIpcHandlers(): void {
 
   // Students
   handle('students:list', async (event, filters?: unknown) =>
-    studentService.getStudents(filters as Parameters<typeof studentService.getStudents>[0], getEffectiveSchoolId(event)), 'students');
+    studentService.getStudents(filters as Parameters<typeof studentService.getStudents>[0], getEffectiveSchoolId(event)), 'students', 'read');
   handle('students:get', async (event, id: unknown) =>
-    studentService.getStudentById(id as string, getEffectiveSchoolId(event)), 'students.view');
+    studentService.getStudentById(id as string, getEffectiveSchoolId(event)), 'students', 'read');
   handle('students:create', async (event, data: unknown) => {
-    const session = requireAuth(event, 'students');
+    const session = requireAuth(event, 'students', 'create');
     return studentService.createStudent(data as Parameters<typeof studentService.createStudent>[0], session.userId, getEffectiveSchoolId(event));
   });
   handle('students:update', async (event, id: unknown, data: unknown) => {
-    const session = requireAuth(event, 'students');
+    const session = requireAuth(event, 'students', 'update');
     return studentService.updateStudent(id as string, data as Parameters<typeof studentService.updateStudent>[1], session.userId, getEffectiveSchoolId(event));
   });
   handle('students:archive', async (event, id: unknown) => {
-    const session = requireAuth(event, 'students');
+    const session = requireAuth(event, 'students', 'delete');
     return studentService.archiveStudent(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('students:listDeleted', async (event, filters?: unknown) => {
     return studentService.getDeletedStudents(filters as Parameters<typeof studentService.getDeletedStudents>[0], getEffectiveSchoolId(event));
-  }, 'students');
+  }, 'students', 'read');
   handle('students:restore', async (event, id: unknown) => {
-    const session = requireAuth(event, 'students');
+    const session = requireAuth(event, 'students', 'update');
     return studentService.restoreStudent(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('students:permanentDelete', async (event, id: unknown) => {
-    const session = requireAuth(event, 'students');
+    const session = requireAuth(event, 'students', 'delete');
     return studentService.permanentDeleteStudent(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('students:emptyRecycleBin', async (event) => {
-    const session = requireAuth(event, 'students');
+    const session = requireAuth(event, 'students', 'delete');
     return studentService.emptyRecycleBin(session.userId, getEffectiveSchoolId(event));
   });
   handle('students:attendance', async (event, id: unknown, yearId?: unknown) =>
-    studentService.getStudentAttendanceSummary(id as string, yearId as string | undefined, getEffectiveSchoolId(event)), 'students.view');
+    studentService.getStudentAttendanceSummary(id as string, yearId as string | undefined, getEffectiveSchoolId(event)), 'students', 'read');
 
   // Classes & Academic
-  handle('classes:list', async (event) => academicService.getClasses(getEffectiveSchoolId(event)), 'classes');
+  handle('classes:list', async (event) => academicService.getClasses(getEffectiveSchoolId(event)), 'classes', 'read');
   handle('classes:create', async (event, name: unknown, order: unknown) => {
-    const session = requireAuth(event, 'classes');
+    const session = requireAuth(event, 'classes', 'create');
     return academicService.createClass(name as string, order as number, session.userId, getEffectiveSchoolId(event));
   });
   handle('classes:update', async (event, id: unknown, data: unknown) => {
-    const session = requireAuth(event, 'classes');
+    const session = requireAuth(event, 'classes', 'update');
     return academicService.updateClass(id as string, data as Parameters<typeof academicService.updateClass>[1], session.userId, getEffectiveSchoolId(event));
   });
   handle('classes:delete', async (event, id: unknown) => {
-    const session = requireAuth(event, 'classes');
+    const session = requireAuth(event, 'classes', 'delete');
     return academicService.deleteClass(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('sections:create', async (event, classId: unknown, name: unknown, teacherId?: unknown) => {
-    const session = requireAuth(event, 'classes');
+    const session = requireAuth(event, 'classes', 'create');
     return academicService.createSection(classId as string, name as string, teacherId as string | undefined, session.userId, getEffectiveSchoolId(event));
   });
   handle('sections:update', async (event, id: unknown, data: unknown) => {
-    const session = requireAuth(event, 'classes');
+    const session = requireAuth(event, 'classes', 'update');
     return academicService.updateSection(id as string, data as Parameters<typeof academicService.updateSection>[1], session.userId, getEffectiveSchoolId(event));
   });
   handle('sections:delete', async (event, id: unknown) => {
-    const session = requireAuth(event, 'classes');
+    const session = requireAuth(event, 'classes', 'delete');
     return academicService.deleteSection(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('academicYears:list', async (event) => academicService.getAcademicYears(getEffectiveSchoolId(event)));
   handle('academicYears:listWithStats', async (event) => sessionService.getSessionsWithStats(getEffectiveSchoolId(event)));
   handle('academicYears:current', async (event) => academicService.getCurrentAcademicYear(getEffectiveSchoolId(event)));
   handle('academicYears:setCurrent', async (event, id: unknown) => {
-    const session = requireAuth(event);
+    const session = requireAuth(event, 'settings', 'update');
     return sessionService.setActiveAcademicSession(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('academicYears:create', async (event, data: unknown) => {
-    const session = requireAuth(event);
+    const session = requireAuth(event, 'settings', 'create');
     return sessionService.createAcademicSession(data as any, session.userId, getEffectiveSchoolId(event));
   });
   handle('academicYears:rollover:preview', async (event, sourceId: unknown, targetId: unknown) => {
-    requireAuth(event);
+    requireAuth(event, 'settings', 'read');
     return sessionService.previewSessionRollover(sourceId as string, targetId as string, getEffectiveSchoolId(event));
   });
   handle('academicYears:rollover:execute', async (event, options: unknown) => {
-    const session = requireAuth(event);
+    const session = requireAuth(event, 'settings', 'update');
     return sessionService.executeSessionRollover(options as any, session.userId, getEffectiveSchoolId(event));
   });
 
   // Teachers
   handle('teachers:list', async (event, filters?: unknown) =>
-    academicService.getTeachers(filters as Parameters<typeof academicService.getTeachers>[0], getEffectiveSchoolId(event)), 'teachers');
+    academicService.getTeachers(filters as Parameters<typeof academicService.getTeachers>[0], getEffectiveSchoolId(event)), 'teachers', 'read');
   handle('teachers:listDeleted', async (event, filters?: unknown) =>
-    academicService.getDeletedTeachers(filters as Parameters<typeof academicService.getDeletedTeachers>[0], getEffectiveSchoolId(event)), 'teachers');
+    academicService.getDeletedTeachers(filters as Parameters<typeof academicService.getDeletedTeachers>[0], getEffectiveSchoolId(event)), 'teachers', 'read');
   handle('teachers:get', async (event, id: unknown) =>
-    academicService.getTeacherById(id as string, getEffectiveSchoolId(event)), 'teachers');
+    academicService.getTeacherById(id as string, getEffectiveSchoolId(event)), 'teachers', 'read');
   handle('teachers:create', async (event, data: unknown) => {
-    const session = requireAuth(event, 'teachers');
+    const session = requireAuth(event, 'teachers', 'create');
     return academicService.createTeacher(data as Record<string, unknown>, session.userId, getEffectiveSchoolId(event));
   });
   handle('teachers:update', async (event, id: unknown, data: unknown) => {
-    const session = requireAuth(event, 'teachers');
+    const session = requireAuth(event, 'teachers', 'update');
     return academicService.updateTeacher(id as string, data as Record<string, unknown>, session.userId, getEffectiveSchoolId(event));
   });
   handle('teachers:delete', async (event, id: unknown) => {
-    const session = requireAuth(event, 'teachers');
+    const session = requireAuth(event, 'teachers', 'delete');
     return academicService.archiveTeacher(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('teachers:archive', async (event, id: unknown) => {
-    const session = requireAuth(event, 'teachers');
+    const session = requireAuth(event, 'teachers', 'delete');
     return academicService.archiveTeacher(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('teachers:restore', async (event, id: unknown) => {
-    const session = requireAuth(event, 'teachers');
+    const session = requireAuth(event, 'teachers', 'update');
     return academicService.restoreTeacher(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('teachers:permanentDelete', async (event, id: unknown) => {
-    const session = requireAuth(event, 'teachers');
+    const session = requireAuth(event, 'teachers', 'delete');
     return academicService.permanentDeleteTeacher(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('teachers:emptyRecycleBin', async (event) => {
-    const session = requireAuth(event, 'teachers');
+    const session = requireAuth(event, 'teachers', 'delete');
     return academicService.emptyTeacherRecycleBin(session.userId, getEffectiveSchoolId(event));
   });
 
   // Subjects
   handle('subjects:list', async (event, classId?: unknown) =>
-    academicService.getSubjects(classId as string | undefined, getEffectiveSchoolId(event)), 'subjects');
+    academicService.getSubjects(classId as string | undefined, getEffectiveSchoolId(event)), 'subjects', 'read');
   handle('subjects:create', async (event, data: unknown) => {
-    const session = requireAuth(event, 'subjects');
+    const session = requireAuth(event, 'subjects', 'create');
     return academicService.createSubject(data as Record<string, unknown>, session.userId, getEffectiveSchoolId(event));
   });
   handle('subjects:update', async (event, id: unknown, data: unknown) => {
-    const session = requireAuth(event, 'subjects');
+    const session = requireAuth(event, 'subjects', 'update');
     return academicService.updateSubject(id as string, data as Record<string, unknown>, session.userId, getEffectiveSchoolId(event));
   });
   handle('subjects:delete', async (event, id: unknown) => {
-    const session = requireAuth(event, 'subjects');
+    const session = requireAuth(event, 'subjects', 'delete');
     return academicService.deleteSubject(id as string, session.userId, getEffectiveSchoolId(event));
   });
 
   // Exams & Results
   handle('exams:list', async (event, yearId?: unknown, classId?: unknown) =>
-    academicService.getExams(yearId as string | undefined, classId as string | undefined, getEffectiveSchoolId(event)), 'exams');
+    academicService.getExams(yearId as string | undefined, classId as string | undefined, getEffectiveSchoolId(event)), 'exams', 'read');
   handle('exams:create', async (event, data: unknown) => {
-    const session = requireAuth(event, 'exams');
+    const session = requireAuth(event, 'exams', 'create');
     return academicService.createExam(data as Record<string, unknown>, session.userId, getEffectiveSchoolId(event));
   });
   handle('exams:update', async (event, id: unknown, data: unknown) => {
-    const session = requireAuth(event, 'exams');
+    const session = requireAuth(event, 'exams', 'update');
     return academicService.updateExam(id as string, data as Parameters<typeof academicService.updateExam>[1], session.userId, getEffectiveSchoolId(event));
   });
   handle('exams:delete', async (event, id: unknown) => {
-    const session = requireAuth(event, 'exams');
+    const session = requireAuth(event, 'exams', 'delete');
     return academicService.deleteExam(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('results:entry', async (event, examId: unknown, subjectId: unknown, sectionId?: unknown) =>
-    academicService.getResultsForEntry(examId as string, subjectId as string, sectionId as string | undefined, getEffectiveSchoolId(event)), 'results');
+    academicService.getResultsForEntry(examId as string, subjectId as string, sectionId as string | undefined, getEffectiveSchoolId(event)), 'results', 'read');
   handle('results:save', async (event, data: unknown) => {
-    const session = requireAuth(event, 'results');
+    const session = requireAuth(event, 'results', 'write');
     return academicService.saveResults(data as Parameters<typeof academicService.saveResults>[0], session.userId, getEffectiveSchoolId(event));
   });
   handle('results:student', async (event, studentId: unknown, examId?: unknown) =>
-    academicService.getStudentResults(studentId as string, examId as string | undefined, getEffectiveSchoolId(event)), 'results');
+    academicService.getStudentResults(studentId as string, examId as string | undefined, getEffectiveSchoolId(event)), 'results', 'read');
   handle('results:rankings', async (event, examId: unknown, sectionId?: unknown) =>
-    academicService.getClassRankings(examId as string, sectionId as string | undefined, getEffectiveSchoolId(event)), 'results');
+    academicService.getClassRankings(examId as string, sectionId as string | undefined, getEffectiveSchoolId(event)), 'results', 'read');
   handle('results:sheet', async (event, examId: unknown, sectionId?: unknown) =>
-    academicService.getExamResultSheet(examId as string, sectionId as string | undefined, getEffectiveSchoolId(event)), 'results');
+    academicService.getExamResultSheet(examId as string, sectionId as string | undefined, getEffectiveSchoolId(event)), 'results', 'read');
   handle('grading:list', async (event) => academicService.getGradingRules(getEffectiveSchoolId(event)));
   handle('grading:update', async (event, rules: unknown) => {
-    const session = requireAuth(event, '*');
+    const session = requireAuth(event, 'exams', 'update');
     return academicService.updateGradingRules(rules as Parameters<typeof academicService.updateGradingRules>[0], session.userId, getEffectiveSchoolId(event));
   });
 
   // Fees
-  handle('fees:categories', async (event) => feeService.getFeeCategories(getEffectiveSchoolId(event)), 'fees');
+  handle('fees:categories', async (event) => feeService.getFeeCategories(getEffectiveSchoolId(event)));
   handle('fees:categories:create', async (event, data: unknown) => {
-    const session = requireAuth(event, 'fees');
+    const session = requireAuth(event, 'fees', 'create');
     return feeService.createFeeCategory(data as Parameters<typeof feeService.createFeeCategory>[0], session.userId, getEffectiveSchoolId(event));
   });
   handle('fees:structures', async (event, yearId?: unknown) =>
-    feeService.getFeeStructures(yearId as string | undefined, getEffectiveSchoolId(event)), 'fees');
+    feeService.getFeeStructures(yearId as string | undefined, getEffectiveSchoolId(event)), 'fees', 'read');
   handle('fees:structures:create', async (event, data: unknown) => {
-    const session = requireAuth(event, 'fees');
+    const session = requireAuth(event, 'fees', 'create');
     return feeService.createFeeStructure(data as Parameters<typeof feeService.createFeeStructure>[0], session.userId, getEffectiveSchoolId(event));
   });
   handle('fees:structures:update', async (event, id: unknown, data: unknown) => {
-    const session = requireAuth(event, 'fees');
+    const session = requireAuth(event, 'fees', 'update');
     return feeService.updateFeeStructure(id as string, data as Parameters<typeof feeService.updateFeeStructure>[1], session.userId, getEffectiveSchoolId(event));
   });
   handle('fees:structures:delete', async (event, id: unknown) => {
-    const session = requireAuth(event, 'fees');
+    const session = requireAuth(event, 'fees', 'delete');
     return feeService.deleteFeeStructure(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('fees:student', async (event, studentId: unknown, yearId?: unknown) =>
-    feeService.getStudentFees(studentId as string, yearId as string | undefined, getEffectiveSchoolId(event)), 'fees');
+    feeService.getStudentFees(studentId as string, yearId as string | undefined, getEffectiveSchoolId(event)), 'fees', 'read');
   handle('fees:student:update', async (event, studentId: unknown, yearId: unknown, data: unknown) => {
-    const session = requireAuth(event, 'fees');
+    const session = requireAuth(event, 'fees', 'update');
     return feeService.updateStudentFee(studentId as string, yearId as string, data as Parameters<typeof feeService.updateStudentFee>[2], session.userId, getEffectiveSchoolId(event));
   });
   handle('fees:payment', async (event, data: unknown) => {
-    const session = requireAuth(event, 'payments');
+    const session = requireAuth(event, 'payments', 'create');
     return feeService.recordPayment({ ...(data as object), collectedById: session.userId } as Parameters<typeof feeService.recordPayment>[0], getEffectiveSchoolId(event));
   });
   handle('fees:payments', async (event, filters?: unknown) =>
-    feeService.getPayments(filters as Parameters<typeof feeService.getPayments>[0], getEffectiveSchoolId(event)), 'payments');
+    feeService.getPayments(filters as Parameters<typeof feeService.getPayments>[0], getEffectiveSchoolId(event)), 'payments', 'read');
   handle('fees:payment:get', async (event, id: unknown) =>
-    feeService.getPaymentById(id as string, getEffectiveSchoolId(event)), 'payments');
+    feeService.getPaymentById(id as string, getEffectiveSchoolId(event)), 'payments', 'read');
   handle('fees:payment:cancel', async (event, id: unknown) => {
-    const session = requireAuth(event, 'payments');
+    const session = requireAuth(event, 'payments', 'delete');
     return feeService.cancelPayment(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('fees:reports', async (event, type: unknown, yearId?: unknown) =>
-    feeService.getFeeReports(type as string, yearId as string | undefined, getEffectiveSchoolId(event)), 'reports.fees');
+    feeService.getFeeReports(type as string, yearId as string | undefined, getEffectiveSchoolId(event)), 'reports', 'read');
 
   // Attendance
   handle('attendance:get', async (event, sectionId: unknown, date: unknown, yearId: unknown) =>
-    attendanceService.getAttendanceForClass(sectionId as string, new Date(date as string), yearId as string, getEffectiveSchoolId(event)), 'attendance');
+    attendanceService.getAttendanceForClass(sectionId as string, new Date(date as string), yearId as string, getEffectiveSchoolId(event)), 'attendance', 'read');
   handle('attendance:save', async (event, data: unknown) => {
-    const session = requireAuth(event, 'attendance');
+    const session = requireAuth(event, 'attendance', 'write');
     return attendanceService.saveAttendance(data as Parameters<typeof attendanceService.saveAttendance>[0], session.userId, getEffectiveSchoolId(event));
   });
   handle('attendance:report', async (event, type: unknown, filters?: unknown) =>
-    attendanceService.getAttendanceReport(type as string, filters as Parameters<typeof attendanceService.getAttendanceReport>[1], getEffectiveSchoolId(event)), 'attendance');
+    attendanceService.getAttendanceReport(type as string, filters as Parameters<typeof attendanceService.getAttendanceReport>[1], getEffectiveSchoolId(event)), 'attendance', 'read');
   handle('attendance:daily', async (event, date: unknown, yearId?: unknown) =>
-    attendanceService.getDailyAttendance(new Date(date as string), yearId as string | undefined, getEffectiveSchoolId(event)), 'attendance');
+    attendanceService.getDailyAttendance(new Date(date as string), yearId as string | undefined, getEffectiveSchoolId(event)), 'attendance', 'read');
 
   // Admissions
   handle('admissions:list', async (event, filters?: unknown) =>
-    settingsService.getAdmissions(filters as Parameters<typeof settingsService.getAdmissions>[0], getEffectiveSchoolId(event)), 'admissions');
+    settingsService.getAdmissions(filters as Parameters<typeof settingsService.getAdmissions>[0], getEffectiveSchoolId(event)), 'admissions', 'read');
   handle('admissions:create', async (event, data: unknown) => {
-    const session = requireAuth(event, 'admissions');
+    const session = requireAuth(event, 'admissions', 'create');
     return settingsService.createAdmission(data as Record<string, unknown>, session.userId, getEffectiveSchoolId(event));
   });
   handle('admissions:wizard', async (event, data: unknown) => {
-    const session = requireAuth(event, 'admissions');
+    const session = requireAuth(event, 'admissions', 'create');
     return settingsService.createAdmissionWizard(data as Record<string, unknown>, session.userId, getEffectiveSchoolId(event));
   });
   handle('admissions:draft', async (event, data: unknown) => {
-    const session = requireAuth(event, 'admissions');
+    const session = requireAuth(event, 'admissions', 'create');
     return settingsService.saveAdmissionDraft(data as Record<string, unknown>, session.userId, getEffectiveSchoolId(event));
   });
   handle('admissions:approve', async (event, id: unknown) => {
-    const session = requireAuth(event, 'admissions');
+    const session = requireAuth(event, 'admissions', 'update');
     return settingsService.approveAdmission(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('admissions:delete', async (event, id: unknown) => {
-    const session = requireAuth(event, 'admissions');
+    const session = requireAuth(event, 'admissions', 'delete');
     return settingsService.deleteAdmission(id as string, session.userId, getEffectiveSchoolId(event));
   });
 
   // Settings
   handle('settings:school', async (event) => settingsService.getSchoolSettings(getEffectiveSchoolId(event)));
   handle('settings:school:update', async (event, data: unknown) => {
-    const session = requireAuth(event, '*');
+    const session = requireAuth(event, 'settings', 'update');
     return settingsService.updateSchoolSettings(data as Record<string, unknown>, session.userId, getEffectiveSchoolId(event));
   });
   handle('settings:users', async (event) => {
-    requireAuth(event, '*');
+    requireAuth(event, 'settings', 'read');
     return settingsService.getUsers(getEffectiveSchoolId(event));
   });
   handle('settings:users:update', async (event, id: unknown, data: unknown) => {
-    const session = requireAuth(event, '*');
-    return settingsService.updateUser(
+    const session = requireAuth(event, 'settings', 'update');
+    const updated = await settingsService.updateUser(
       id as string,
       data as Record<string, unknown>,
       session.userId,
       getEffectiveSchoolId(event)
     );
+    // Sync active IPC session cache immediately if this user is logged in
+    for (const [wcId, s] of sessions.entries()) {
+      if (s.userId === updated.id) {
+        if (!updated.isActive) {
+          sessions.delete(wcId);
+        } else {
+          s.role = updated.role;
+          s.permissions = updated.permissions;
+        }
+      }
+    }
+    return updated;
+  });
+  handle('settings:users:delete', async (event, id: unknown) => {
+    const session = requireAuth(event, 'settings', 'delete');
+    const res = await settingsService.deleteUser(
+      id as string,
+      session.userId,
+      getEffectiveSchoolId(event)
+    );
+    for (const [wcId, s] of sessions.entries()) {
+      if (s.userId === (id as string)) {
+        sessions.delete(wcId);
+      }
+    }
+    return res;
   });
   handle('audit:list', async (event, filters?: unknown) => {
-    requireAuth(event, '*');
+    requireAuth(event, 'settings', 'read');
     return settingsService.getAuditLogs(filters as Parameters<typeof settingsService.getAuditLogs>[0], getEffectiveSchoolId(event));
   });
 
@@ -650,36 +700,39 @@ export function registerIpcHandlers(): void {
     const session = getSession(event);
     return settingsService.getNotifications(session?.userId, getEffectiveSchoolId(event));
   });
-  handle('notifications:read', async (_event, id: unknown) => settingsService.markNotificationRead(id as string));
+  handle('notifications:read', async (event, id: unknown) => {
+    requireAuth(event, 'notifications', 'update');
+    return settingsService.markNotificationRead(id as string);
+  });
 
   // Backup & Files
   handle('backup:create', async (event, customPath?: unknown) => {
-    requireAuth(event, '*');
+    requireAuth(event, 'backup', 'create');
     return fileService.createBackup(customPath as string | undefined);
   });
   handle('backup:createJson', async (event, customPath?: unknown) => {
-    requireAuth(event, '*');
+    requireAuth(event, 'backup', 'create');
     return fileService.createJsonBackup(customPath as string | undefined);
   });
   handle('backup:restore', async (event, path: unknown) => {
-    requireAuth(event, '*');
+    requireAuth(event, 'backup', 'update');
     await fileService.restoreBackup(path as string);
     return true;
   });
   handle('backup:select', async (event) => {
-    requireAuth(event, '*');
+    requireAuth(event, 'backup', 'read');
     return fileService.selectBackupFile();
   });
   handle('backup:selectLocation', async (event) => {
-    requireAuth(event, '*');
+    requireAuth(event, 'backup', 'update');
     return fileService.selectBackupLocation();
   });
   handle('backup:selectLocalDataLocation', async (event) => {
-    requireAuth(event, '*');
+    requireAuth(event, 'backup', 'update');
     return fileService.selectLocalDataLocation();
   });
   handle('backup:setLocalDataLocation', async (event, folderPath: unknown) => {
-    const session = requireAuth(event, '*');
+    const session = requireAuth(event, 'backup', 'update');
     return fileService.setCustomLocalDataPath((folderPath as string | null) ?? null, session.userId);
   });
   handle('backup:storageInfo', async (event) => {
@@ -687,11 +740,11 @@ export function registerIpcHandlers(): void {
     return fileService.getStorageInfo();
   });
   handle('backup:syncLocalData', async (event) => {
-    requireAuth(event, '*');
+    requireAuth(event, 'backup', 'create');
     return localDataSyncService.syncLocalDataFoldersNow();
   });
   handle('backup:openFolder', async (event, folderPath: unknown) => {
-    requireAuth(event, '*');
+    requireAuth(event, 'backup', 'read');
     return fileService.openFolder(folderPath as string);
   });
   handle('files:save', async (_event, buffer: unknown, filename: unknown, subfolder: unknown) =>
@@ -708,7 +761,7 @@ export function registerIpcHandlers(): void {
 
   // Exam Schedules & Admit Cards
   handle('exams:schedule:save', async (event, examId: unknown, schedule: unknown) => {
-    const session = requireAuth(event, 'exams');
+    const session = requireAuth(event, 'exams', 'update');
     return operationsService.saveExamSchedule(
       examId as string,
       schedule as operationsService.ExamScheduleEntry[],
@@ -723,7 +776,7 @@ export function registerIpcHandlers(): void {
       sectionId as string | undefined,
       getEffectiveSchoolId(event)
     );
-  }, 'exams');
+  }, 'exams', 'read');
 
   // Class Timetable & Teacher Routine
   handle('timetable:list', async (event, filters?: unknown) => {
@@ -732,9 +785,9 @@ export function registerIpcHandlers(): void {
       (filters as { classId?: string; sectionId?: string; teacherId?: string }) || {},
       getEffectiveSchoolId(event)
     );
-  }, 'classes');
+  }, 'classes', 'read');
   handle('timetable:save', async (event, data: unknown) => {
-    const session = requireAuth(event, 'classes');
+    const session = requireAuth(event, 'classes', 'write');
     return operationsService.saveTimetableSlot(
       data as Parameters<typeof operationsService.saveTimetableSlot>[0],
       session.userId,
@@ -742,7 +795,7 @@ export function registerIpcHandlers(): void {
     );
   });
   handle('timetable:delete', async (event, id: unknown) => {
-    const session = requireAuth(event, 'classes');
+    const session = requireAuth(event, 'classes', 'delete');
     return operationsService.deleteTimetableSlot(id as string, session.userId, getEffectiveSchoolId(event));
   });
 
@@ -750,9 +803,9 @@ export function registerIpcHandlers(): void {
   handle('payroll:summary', async (event, month: unknown, year: unknown) => {
     requireAuth(event);
     return operationsService.getPayrollSummary(Number(month), Number(year), getEffectiveSchoolId(event));
-  }, 'fees');
+  }, 'fees', 'read');
   handle('payroll:pay', async (event, data: unknown) => {
-    const session = requireAuth(event, 'fees');
+    const session = requireAuth(event, 'fees', 'create');
     return operationsService.payTeacherSalary(
       data as Parameters<typeof operationsService.payTeacherSalary>[0],
       session.userId,
@@ -760,7 +813,7 @@ export function registerIpcHandlers(): void {
     );
   });
   handle('payroll:cancel', async (event, id: unknown) => {
-    const session = requireAuth(event, 'fees');
+    const session = requireAuth(event, 'fees', 'delete');
     return operationsService.cancelSalaryPayment(id as string, session.userId, getEffectiveSchoolId(event));
   });
   handle('expenses:list', async (event, filters?: unknown) => {
@@ -769,9 +822,9 @@ export function registerIpcHandlers(): void {
       (filters as { category?: string; startDate?: string; endDate?: string; search?: string }) || {},
       getEffectiveSchoolId(event)
     );
-  }, 'fees');
+  }, 'fees', 'read');
   handle('expenses:create', async (event, data: unknown) => {
-    const session = requireAuth(event, 'fees');
+    const session = requireAuth(event, 'fees', 'create');
     return operationsService.createExpense(
       data as Parameters<typeof operationsService.createExpense>[0],
       session.userId,
@@ -779,7 +832,7 @@ export function registerIpcHandlers(): void {
     );
   });
   handle('expenses:delete', async (event, id: unknown) => {
-    const session = requireAuth(event, 'fees');
+    const session = requireAuth(event, 'fees', 'delete');
     return operationsService.deleteExpense(id as string, session.userId, getEffectiveSchoolId(event));
   });
 
@@ -792,9 +845,9 @@ export function registerIpcHandlers(): void {
       sectionId as string | undefined,
       getEffectiveSchoolId(event)
     );
-  }, 'students');
+  }, 'students', 'read');
   handle('promotions:execute', async (event, data: unknown) => {
-    const session = requireAuth(event, 'students');
+    const session = requireAuth(event, 'students', 'write');
     return operationsService.executeBulkPromotion(
       data as Parameters<typeof operationsService.executeBulkPromotion>[0],
       session.userId,

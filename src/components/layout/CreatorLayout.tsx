@@ -53,16 +53,19 @@ export function CreatorLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 flex">
+    <div className="h-screen overflow-hidden bg-[#070b14] text-slate-100 flex">
       {/* Creator Sidebar with unique Dark-Slate & Amber theme */}
       <aside
         className={cn(
-          'fixed left-0 top-0 h-full bg-[#0d1424] border-r border-slate-800/80 z-40 transition-all duration-300 flex flex-col',
+          'fixed left-0 top-0 h-full bg-[#0d1424] border-r border-slate-800/80 z-40 transition-[width] duration-300 ease-in-out flex flex-col overflow-hidden',
           collapsed ? 'w-[72px]' : 'w-[260px]'
         )}
       >
-        {/* Creator Brand Header */}
-        <div className="flex items-center gap-3 p-4 border-b border-slate-800/80 bg-[#090e1a]">
+        {/* Creator Brand Header — matches Top Bar h-16 */}
+        <div className={cn(
+          'flex items-center h-16 border-b border-slate-800/80 bg-[#090e1a] flex-shrink-0',
+          collapsed ? 'justify-center px-2' : 'gap-3 px-4'
+        )}>
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 flex items-center justify-center flex-shrink-0 shadow-lg shadow-amber-500/20">
             <Crown className="w-5 h-5 text-white" />
           </div>
@@ -80,23 +83,28 @@ export function CreatorLayout() {
         </div>
 
         {/* Navigation Items */}
-        <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-1">
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar py-4 px-2 space-y-1">
           {creatorNavItems.map((item) => (
             <NavLink
               key={item.path}
               to={item.path}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all',
+                  'flex items-center gap-3 pl-4 pr-3 py-2.5 rounded-lg text-sm transition-colors duration-150 border-l-2 whitespace-nowrap',
                   isActive
-                    ? 'bg-amber-500/15 text-amber-400 font-semibold border-l-2 border-amber-500 shadow-sm'
-                    : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
+                    ? 'bg-amber-500/15 text-amber-400 font-semibold border-amber-500 shadow-sm'
+                    : 'text-slate-400 border-transparent hover:bg-slate-800/60 hover:text-slate-200'
                 )
               }
               title={collapsed ? item.label : undefined}
             >
               <item.icon className="w-5 h-5 flex-shrink-0" />
-              {!collapsed && <span>{item.label}</span>}
+              <span className={cn(
+                'truncate transition-opacity duration-200',
+                collapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'
+              )}>
+                {item.label}
+              </span>
             </NavLink>
           ))}
         </nav>
@@ -131,7 +139,7 @@ export function CreatorLayout() {
       {/* Main Content Area */}
       <div
         className={cn(
-          'flex-1 flex flex-col min-h-screen transition-all duration-300',
+          'flex-1 flex flex-col h-screen overflow-hidden transition-[padding-left] duration-300 ease-in-out',
           collapsed ? 'pl-[72px]' : 'pl-[260px]'
         )}
       >

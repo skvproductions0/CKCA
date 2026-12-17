@@ -9,6 +9,7 @@ import {
   Award,
   Layers,
 } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, EmptyState } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
@@ -59,6 +60,7 @@ const COMMON_SUBJECT_SUGGESTIONS = [
 ];
 
 export default function SubjectsPage() {
+  const { isFeatureEnabled } = useApp();
   const { success, error: showError } = useToast();
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -94,10 +96,13 @@ export default function SubjectsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
+      const teachersEnabled = isFeatureEnabled('teachers');
       const [sub, cls, tch] = await Promise.all([
         apiCall(() => window.api.subjects.list()),
         apiCall(() => window.api.classes.list()),
-        apiCall(() => window.api.teachers.list({ limit: 100 })),
+        teachersEnabled
+          ? apiCall(() => window.api.teachers.list({ limit: 100 })).catch(() => ({ teachers: [] }))
+          : Promise.resolve({ teachers: [] }),
       ]);
       setSubjects((sub as SubjectItem[]) || []);
       setClasses((cls as ClassItem[]) || []);

@@ -10,7 +10,6 @@ import {
   Save,
   CheckCircle2,
   Plus,
-  Wallet,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
@@ -20,9 +19,16 @@ import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { DocumentPreviewModal } from '../../components/ui/DocumentPreviewModal';
 import {
+  AdmissionFeeSection,
+  AdmissionFeeItem,
+  AdmissionFeePaymentMeta,
+  CUSTOM_OTHER_FEE_VALUE,
+  createEmptyAdmissionFeeItem,
+  computeAdmissionFeeTotals,
+} from '../../components/admissions/AdmissionFeeSection';
+import {
   GENDER_OPTIONS,
   BLOOD_GROUPS,
-  PAYMENT_METHODS,
   apiCall,
   getLocalFileUrl,
   saveLocalUploadFile,
@@ -150,10 +156,10 @@ export default function StudentFormPage() {
 
   // Fee collection state for new admission
   const [feeCategories, setFeeCategories] = useState<{ id: string; name: string }[]>([]);
-  const [feeForm, setFeeForm] = useState({
-    feeCategoryId: '',
-    totalAmount: '',
-    paidAmount: '',
+  const [feeItems, setFeeItems] = useState<AdmissionFeeItem[]>([
+    createEmptyAdmissionFeeItem(false),
+  ]);
+  const [paymentMeta, setPaymentMeta] = useState<AdmissionFeePaymentMeta>({
     paymentMethod: 'CASH',
     paymentDate: new Date().toISOString().split('T')[0],
     remarks: 'Admission fee payment',
@@ -413,15 +419,29 @@ export default function StudentFormPage() {
       }));
 
       // Include initial fee payment if entered during admission
-      if (!isEdit && Number(feeForm.paidAmount || 0) > 0) {
+      const normalizedFeeItems = feeItems
+        .filter((it) => Number(it.totalAmount || 0) > 0 || Number(it.paidAmount || 0) > 0)
+        .map((it) => ({
+          feeCategoryId:
+            it.feeCategoryId && it.feeCategoryId !== CUSTOM_OTHER_FEE_VALUE
+              ? it.feeCategoryId
+              : undefined,
+          customName: it.customName.trim() || undefined,
+          totalAmount: Number(it.totalAmount || it.paidAmount || 0),
+          paidAmount: Number(it.paidAmount || 0),
+        }));
+      const feeTotals = computeAdmissionFeeTotals(feeItems);
+
+      if (!isEdit && (feeTotals.totalAmount > 0 || feeTotals.paidAmount > 0)) {
         payload.initialPayment = {
           collectFee: true,
-          feeCategoryId: feeForm.feeCategoryId || undefined,
-          totalAmount: Number(feeForm.totalAmount || feeForm.paidAmount || 0),
-          paidAmount: Number(feeForm.paidAmount || 0),
-          paymentMethod: feeForm.paymentMethod || 'CASH',
-          paymentDate: feeForm.paymentDate,
-          remarks: feeForm.remarks || 'Admission fee payment',
+          feeCategoryId: normalizedFeeItems[0]?.feeCategoryId,
+          totalAmount: feeTotals.totalAmount,
+          paidAmount: feeTotals.paidAmount,
+          paymentMethod: paymentMeta.paymentMethod || 'CASH',
+          paymentDate: paymentMeta.paymentDate,
+          remarks: paymentMeta.remarks || 'Admission fee payment',
+          items: normalizedFeeItems,
         };
       }
 
@@ -430,8 +450,8 @@ export default function StudentFormPage() {
         success('Student updated successfully');
       } else {
         await apiCall(() => window.api.students.create(payload));
-        if (Number(feeForm.paidAmount || 0) > 0) {
-          success(`Student created & initial payment of ₹${Number(feeForm.paidAmount).toLocaleString()} recorded!`);
+        if (feeTotals.paidAmount > 0) {
+          success(`Student created & initial payment of ₹${feeTotals.paidAmount.toLocaleString()} recorded!`);
         } else {
           success('Student created successfully');
         }
@@ -1134,112 +1154,13 @@ export default function StudentFormPage() {
 
         {/* ── 6. Admission Fee & Payment (Last Section) ────────────────────── */}
         {!isEdit && (
-          <div className="card p-6 border-2 border-subtle bg-surface">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-2.5 rounded-xl pastel-mint">
-                <Wallet className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-semibold text-ink">
-                  Admission Fee & Payment
-                </h3>
-                <p className="text-xs text-ink-muted">
-                  Collect fee or record initial payment during admission (leave blank if no payment received now)
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-4 pt-3 border-t border-subtle">
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                <Select
-                  label="Fee Category"
-                  options={feeCategories.map((c) => ({ value: c.id, label: c.name }))}
-                  placeholder="Select category (e.g. Admission Fee)"
-                  value={feeForm.feeCategoryId}
-                  onChange={(e) =>
-                    setFeeForm((prev) => ({ ...prev, feeCategoryId: e.target.value }))
-                  }
-                />
-                <Input
-                  label="Total Applicable Fee (₹)"
-                  type="number"
-                  min="0"
-                  placeholder="e.g. 5000"
-                  value={feeForm.totalAmount}
-                  onChange={(e) =>
-                    setFeeForm((prev) => ({ ...prev, totalAmount: e.target.value }))
-                  }
-                />
-                <Input
-                  label="Amount Paid Now (₹)"
-                  type="number"
-                  min="0"
-                  placeholder="e.g. 5000"
-                  value={feeForm.paidAmount}
-                  onChange={(e) =>
-                    setFeeForm((prev) => ({ ...prev, paidAmount: e.target.value }))
-                  }
-                />
-                <Select
-                  label="Payment Method"
-                  options={PAYMENT_METHODS}
-                  value={feeForm.paymentMethod}
-                  onChange={(e) =>
-                    setFeeForm((prev) => ({ ...prev, paymentMethod: e.target.value }))
-                  }
-                />
-                <Input
-                  label="Payment Date"
-                  type="date"
-                  value={feeForm.paymentDate}
-                  onChange={(e) =>
-                    setFeeForm((prev) => ({ ...prev, paymentDate: e.target.value }))
-                  }
-                />
-                <Input
-                  label="Payment Note / Receipt Remarks"
-                  placeholder="e.g. Admission fee receipt"
-                  value={feeForm.remarks}
-                  onChange={(e) =>
-                    setFeeForm((prev) => ({ ...prev, remarks: e.target.value }))
-                  }
-                />
-              </div>
-
-              {/* Live fee summary badge */}
-              {(Number(feeForm.paidAmount || 0) > 0 || Number(feeForm.totalAmount || 0) > 0) && (
-                <div className="rounded-xl bg-surface p-4 border border-subtle flex flex-wrap items-center justify-between gap-4 text-sm shadow-sm">
-                  <div>
-                    <span className="text-xs text-ink-muted block">Total Fee:</span>
-                    <strong className="text-base text-ink">
-                      ₹{Number(feeForm.totalAmount || feeForm.paidAmount || 0).toLocaleString()}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-xs text-ink-muted block">Paid Now:</span>
-                    <strong className="text-base text-[var(--status-success-fg)]">
-                      ₹{Number(feeForm.paidAmount || 0).toLocaleString()}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-xs text-ink-muted block">Remaining Due:</span>
-                    <strong
-                      className={`text-base ${
-                        Number(feeForm.totalAmount || 0) - Number(feeForm.paidAmount || 0) > 0
-                          ? 'text-[var(--status-warning-fg)]'
-                          : 'text-ink'
-                      }`}
-                    >
-                      ₹{Math.max(
-                        0,
-                        Number(feeForm.totalAmount || 0) - Number(feeForm.paidAmount || 0)
-                      ).toLocaleString()}
-                    </strong>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          <AdmissionFeeSection
+            feeCategories={feeCategories}
+            feeItems={feeItems}
+            onFeeItemsChange={setFeeItems}
+            paymentMeta={paymentMeta}
+            onPaymentMetaChange={setPaymentMeta}
+          />
         )}
 
         {/* ── Action Buttons ─────────────────────────────────────────────── */}

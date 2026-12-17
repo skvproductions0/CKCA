@@ -3,15 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { Bell, LogOut, Moon, Sun, ChevronDown, User, Search } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
-import { ROLE_LABELS, apiCall, hasPermission, cn } from '../../utils/helpers';
+import { ROLE_LABELS, apiCall, hasPermission } from '../../utils/helpers';
 import { navItems } from './Sidebar';
 
-interface TopNavProps {
-  sidebarCollapsed: boolean;
-  hasCreatorBanner?: boolean;
-}
-
-export function TopNav({ sidebarCollapsed, hasCreatorBanner }: TopNavProps) {
+export function TopNav() {
   const { user, logout } = useAuth();
   const { academicYear, academicYears, setAcademicYear, darkMode, toggleDarkMode, isFeatureEnabled } = useApp();
   const navigate = useNavigate();
@@ -44,7 +39,7 @@ export function TopNav({ sidebarCollapsed, hasCreatorBanner }: TopNavProps) {
 
   const accessibleNavItems = useMemo(() => {
     return navItems.filter((item) => {
-      if (!user || !hasPermission(user.role, item.permission)) return false;
+      if (!user || !hasPermission(user, item.permission, 'read')) return false;
       if (item.featureId && !isFeatureEnabled(item.featureId)) return false;
       return true;
     });
@@ -81,11 +76,7 @@ export function TopNav({ sidebarCollapsed, hasCreatorBanner }: TopNavProps) {
 
   return (
     <header
-      className={cn(
-        'fixed right-0 h-16 bg-surface text-ink border-b border-subtle z-30 flex items-center justify-between gap-3 px-4 lg:px-5 transition-all duration-300',
-        hasCreatorBanner ? 'top-9' : 'top-0',
-        sidebarCollapsed ? 'left-[70px]' : 'left-[260px]'
-      )}
+      className="h-16 w-full flex-shrink-0 bg-surface text-ink border-b border-subtle z-30 flex items-center justify-between gap-3 px-4 lg:px-5"
     >
       {/* Left: Compact Pill Quick-Jump Search + Session Switcher */}
       <div className="flex items-center gap-2.5 min-w-0 flex-1">

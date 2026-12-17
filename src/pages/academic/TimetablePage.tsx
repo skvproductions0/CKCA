@@ -47,7 +47,7 @@ interface TimetableSlot {
 }
 
 export default function TimetablePage() {
-  const { schoolSettings } = useApp();
+  const { schoolSettings, isFeatureEnabled } = useApp();
   const { success, error: showError } = useToast();
 
   const [mode, setMode] = useState<'class' | 'teacher'>('class');
@@ -95,9 +95,12 @@ export default function TimetablePage() {
 
   const loadLookups = async () => {
     try {
+      const teachersEnabled = isFeatureEnabled('teachers');
       const [clsRes, teachRes] = await Promise.all([
         apiCall(() => window.api.classes.list()),
-        apiCall(() => window.api.teachers.list({ limit: 500 })),
+        teachersEnabled
+          ? apiCall(() => window.api.teachers.list({ limit: 500 })).catch(() => ({ teachers: [] }))
+          : Promise.resolve({ teachers: [] }),
       ]);
       const clsList = (clsRes as typeof classes) || [];
       const teachPayload = teachRes as { teachers?: typeof teachers } | typeof teachers;

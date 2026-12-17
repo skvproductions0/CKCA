@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { User } from '../types';
-import { apiCall } from '../utils/helpers';
+import { apiCall, hasPermission } from '../utils/helpers';
+import type { CrudAction } from '../../shared/permissions';
 
 interface AuthContextType {
   user: User | null;
@@ -13,6 +14,7 @@ interface AuthContextType {
   impersonatedSchoolId: string | null;
   enterSchool: (schoolId: string) => Promise<void>;
   exitSchool: () => Promise<void>;
+  can: (permission: string, action?: CrudAction | 'write') => boolean;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -98,6 +100,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('sms_impersonated_school');
   }, []);
 
+  const can = useCallback(
+    (permission: string, action: CrudAction | 'write' = 'read') =>
+      hasPermission(user, permission, action),
+    [user]
+  );
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -110,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       impersonatedSchoolId,
       enterSchool,
       exitSchool,
+      can,
     }}>
       {children}
     </AuthContext.Provider>

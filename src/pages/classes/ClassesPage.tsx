@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Trash2, Users, Edit, Eye, Search, ExternalLink, UserPlus } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, Badge } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
@@ -48,6 +49,7 @@ interface ClassData {
 
 export default function ClassesPage() {
   const navigate = useNavigate();
+  const { isFeatureEnabled } = useApp();
   const { success, error: showError } = useToast();
   const [classes, setClasses] = useState<ClassData[]>([]);
   const [teachers, setTeachers] = useState<{ id: string; name: string }[]>([]);
@@ -73,12 +75,15 @@ export default function ClassesPage() {
   const loadData = async () => {
     setLoading(true);
     try {
+      const teachersEnabled = isFeatureEnabled('teachers');
       const [cls, tch] = await Promise.all([
         apiCall(() => window.api.classes.list()),
-        apiCall(() => window.api.teachers.list({ limit: 100 })),
+        teachersEnabled
+          ? apiCall(() => window.api.teachers.list({ limit: 100 })).catch(() => ({ teachers: [] }))
+          : Promise.resolve({ teachers: [] }),
       ]);
       setClasses(cls as ClassData[]);
-      setTeachers((tch as { teachers: typeof teachers }).teachers);
+      setTeachers(((tch as { teachers?: typeof teachers })?.teachers) || []);
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to load');
     } finally {

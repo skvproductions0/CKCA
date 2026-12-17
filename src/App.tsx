@@ -84,10 +84,12 @@ export default function App() {
               <Route element={<ProtectedRoute />}>
                 <Route element={<MainLayout />}>
                   <Route path="/dashboard" element={<DashboardPage />} />
-                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route element={<ProtectedRoute permission="settings" />}>
+                    <Route path="/settings" element={<SettingsPage />} />
+                  </Route>
 
                   {/* Feature-guarded routes */}
-                  <Route element={<ProtectedRoute featureId="students" />}>
+                  <Route element={<ProtectedRoute permission="students" featureId="students" />}>
                     <Route path="/students" element={<StudentsPage />} />
                     <Route path="/students/deleted" element={<DeletedStudentsPage />} />
                     <Route path="/students/add" element={<StudentFormPage />} />
@@ -96,58 +98,58 @@ export default function App() {
                     <Route path="/promotions" element={<PromotionsPage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="admissions" />}>
+                  <Route element={<ProtectedRoute permission="admissions" featureId="admissions" />}>
                     <Route path="/admissions" element={<AdmissionsPage />} />
                     <Route path="/admissions/new" element={<AdmissionFormPage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="classes" />}>
+                  <Route element={<ProtectedRoute permission="classes" featureId="classes" />}>
                     <Route path="/classes" element={<ClassesPage />} />
                     <Route path="/timetable" element={<TimetablePage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="teachers" />}>
+                  <Route element={<ProtectedRoute permission="teachers" featureId="teachers" />}>
                     <Route path="/teachers" element={<TeachersPage />} />
                     <Route path="/teachers/deleted" element={<DeletedTeachersPage />} />
                     <Route path="/teachers/add" element={<TeacherFormPage />} />
                     <Route path="/teachers/:id/edit" element={<TeacherFormPage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="subjects" />}>
+                  <Route element={<ProtectedRoute permission="subjects" featureId="subjects" />}>
                     <Route path="/subjects" element={<SubjectsPage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="fees" />}>
+                  <Route element={<ProtectedRoute permission="fees" featureId="fees" />}>
                     <Route path="/fees" element={<FeesPage />} />
                     <Route path="/payroll" element={<PayrollExpensesPage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="payments" />}>
+                  <Route element={<ProtectedRoute permission="payments" featureId="payments" />}>
                     <Route path="/payments" element={<PaymentsPage />} />
                     <Route path="/payments/new" element={<PaymentFormPage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="attendance" />}>
+                  <Route element={<ProtectedRoute permission="attendance" featureId="attendance" />}>
                     <Route path="/attendance" element={<AttendancePage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="examinations" />}>
+                  <Route element={<ProtectedRoute permission="exams" featureId="examinations" />}>
                     <Route path="/examinations" element={<ExaminationsPage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="results" />}>
+                  <Route element={<ProtectedRoute permission="results" featureId="results" />}>
                     <Route path="/results" element={<ResultsPage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="reports" />}>
+                  <Route element={<ProtectedRoute permission="reports" featureId="reports" />}>
                     <Route path="/reports" element={<ReportsPage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="notifications" />}>
+                  <Route element={<ProtectedRoute permission="notifications" featureId="notifications" />}>
                     <Route path="/notifications" element={<NotificationsPage />} />
                   </Route>
 
-                  <Route element={<ProtectedRoute featureId="backup" />}>
+                  <Route element={<ProtectedRoute permission="backup" featureId="backup" />}>
                     <Route path="/backup" element={<BackupPage />} />
                   </Route>
                 </Route>

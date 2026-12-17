@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Search, Edit, Trash2, Phone, Mail, GraduationCap } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination, NameAvatar, TableCheckbox } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
@@ -21,6 +22,7 @@ interface TeacherItem {
 }
 
 export default function TeachersPage() {
+  const { can } = useAuth();
   const { success, error: showError } = useToast();
   const navigate = useNavigate();
 
@@ -93,22 +95,26 @@ export default function TeachersPage() {
         subtitle="Manage faculty & teacher records"
         actions={
           <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => navigate('/teachers/deleted')}
-              className="flex items-center gap-1.5"
-            >
-              <Trash2 className="w-4 h-4 text-ink-muted" />
-              Recycle Bin
-              {deletedCount > 0 && (
-                <span className="ml-1 px-1.5 py-0.5 text-xs font-semibold rounded-full bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] text-[var(--status-danger-fg)]">
-                  {deletedCount}
-                </span>
-              )}
-            </Button>
-            <Button onClick={() => navigate('/teachers/add')}>
-              <Plus className="w-4 h-4 mr-1.5" /> Add Teacher
-            </Button>
+            {(can('teachers', 'update') || can('teachers', 'delete')) && (
+              <Button
+                variant="secondary"
+                onClick={() => navigate('/teachers/deleted')}
+                className="flex items-center gap-1.5"
+              >
+                <Trash2 className="w-4 h-4 text-ink-muted" />
+                Recycle Bin
+                {deletedCount > 0 && (
+                  <span className="ml-1 px-1.5 py-0.5 text-xs font-semibold rounded-full bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] text-[var(--status-danger-fg)]">
+                    {deletedCount}
+                  </span>
+                )}
+              </Button>
+            )}
+            {can('teachers', 'create') && (
+              <Button onClick={() => navigate('/teachers/add')}>
+                <Plus className="w-4 h-4 mr-1.5" /> Add Teacher
+              </Button>
+            )}
           </div>
         }
       />
@@ -148,9 +154,11 @@ export default function TeachersPage() {
             title="No teachers found"
             description={search ? 'No teachers match your search query.' : 'Add your first teacher to get started.'}
             action={
-              <Button onClick={() => navigate('/teachers/add')}>
-                <Plus className="w-4 h-4 mr-1.5" /> Add Teacher
-              </Button>
+              can('teachers', 'create') ? (
+                <Button onClick={() => navigate('/teachers/add')}>
+                  <Plus className="w-4 h-4 mr-1.5" /> Add Teacher
+                </Button>
+              ) : undefined
             }
           />
         ) : (
@@ -254,22 +262,26 @@ export default function TeachersPage() {
                         </td>
                         <td className="p-4 text-right">
                           <div className="flex justify-end items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/teachers/${t.id}/edit`)}
-                              className="p-1.5 rounded-lg text-ink-muted hover:text-primary-600 hover:bg-surface-muted hover:bg-surface-hover transition-colors"
-                              title="Edit Teacher"
-                            >
-                              <Edit className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteId(t.id)}
-                              className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] transition-colors"
-                              title="Delete Teacher"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {can('teachers', 'update') && (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/teachers/${t.id}/edit`)}
+                                className="p-1.5 rounded-lg text-ink-muted hover:text-primary-600 hover:bg-surface-muted hover:bg-surface-hover transition-colors"
+                                title="Edit Teacher"
+                              >
+                                <Edit className="w-4 h-4" />
+                              </button>
+                            )}
+                            {can('teachers', 'delete') && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteId(t.id)}
+                                className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] transition-colors"
+                                title="Delete Teacher"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

@@ -3,6 +3,7 @@ import { createAuditLog } from './auth.service';
 import { checkSchoolLimits } from './feature.service';
 import { deleteManagedUploadFile } from './file.service';
 import { scheduleLocalDataSync } from './localDataSync.service';
+import { recordAdmissionFeePayments, AdmissionFeeItemInput } from './fee.service';
 import {
   generateAdmissionNumber,
   generateStudentId,
@@ -204,6 +205,7 @@ export async function createStudent(data: Record<string, unknown>, userId: strin
       paymentMethod?: string;
       paymentDate?: string;
       remarks?: string;
+      items?: AdmissionFeeItemInput[];
     } | undefined;
     delete raw.initialPayment;
 
@@ -296,61 +298,39 @@ export async function createStudent(data: Record<string, unknown>, userId: strin
         overrideTotalPaise
       );
 
-      if (initialPayment?.collectFee && initialPayment.paidAmount && initialPayment.paidAmount > 0) {
-        const paidPaise = rupeesToPaise(initialPayment.paidAmount);
-        let receiptCounter = await db.receiptCounter.findFirst({
-          where: { year, ...(targetSchoolId ? { schoolId: targetSchoolId } : {}) },
-        });
-        if (!receiptCounter) {
-          receiptCounter = await db.receiptCounter.create({
-            data: { year, counter: 0, ...(targetSchoolId ? { schoolId: targetSchoolId } : {}) },
-          });
-        }
-        const nextReceiptCounter = receiptCounter.counter + 1;
-        await db.receiptCounter.update({
-          where: { id: receiptCounter.id },
-          data: { counter: nextReceiptCounter },
-        });
+      const hasFeeItems = Array.isArray(initialPayment?.items) && initialPayment.items.length > 0;
+      const computedPaidRupees = hasFeeItems
+        ? initialPayment!.items!.reduce((sum, it) => sum + Number(it.paidAmount || 0), 0)
+        : Number(initialPayment?.paidAmount || 0);
 
+      if (initialPayment?.collectFee && computedPaidRupees > 0) {
         const studentFee = await db.studentFee.findUnique({
           where: { studentId_academicYearId: { studentId: student.id, academicYearId: student.academicYearId } },
         });
-        const totalDue = studentFee ? studentFee.totalPaise + (studentFee.previousDuePaise || 0) - (studentFee.discountPaise || 0) : 0;
+        const totalDue = studentFee
+          ? studentFee.totalPaise + (studentFee.previousDuePaise || 0) - (studentFee.discountPaise || 0)
+          : 0;
+        const paymentDateVal = initialPayment.paymentDate ? new Date(initialPayment.paymentDate) : new Date();
 
-        let validCollectedById: string | null = null;
-        if (userId) {
-          const collector = await db.user.findUnique({ where: { id: userId } });
-          if (collector) validCollectedById = collector.id;
-        }
-
-        let validFeeCategoryId: string | null = null;
-        if (initialPayment.feeCategoryId) {
-          const cat = await db.feeCategory.findUnique({ where: { id: initialPayment.feeCategoryId } });
-          if (cat) validFeeCategoryId = cat.id;
-        }
-
-        await db.feePayment.create({
-          data: {
-            ...(targetSchoolId ? { schoolId: targetSchoolId } : {}),
-            receiptNumber: `REC-${year}-${String(nextReceiptCounter).padStart(5, '0')}`,
-            studentId: student.id,
-            academicYearId: student.academicYearId,
-            feeCategoryId: validFeeCategoryId,
-            amountPaise: paidPaise,
-            paymentDate: initialPayment.paymentDate ? new Date(initialPayment.paymentDate) : new Date(),
-            paymentMethod: (initialPayment.paymentMethod || 'CASH') as 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'OTHER',
-            previousDuePaise: totalDue,
-            currentDuePaise: Math.max(0, totalDue - paidPaise),
-            remarks: initialPayment.remarks || 'Admission fee payment',
-            collectedById: validCollectedById,
-            status: 'COMPLETED',
-          },
+        const recordedPaise = await recordAdmissionFeePayments(db, {
+          schoolId: targetSchoolId,
+          studentId: student.id,
+          academicYearId: student.academicYearId,
+          year,
+          initialTotalDuePaise: totalDue,
+          paymentMethod: initialPayment.paymentMethod || 'CASH',
+          paymentDate: isNaN(paymentDateVal.getTime()) ? new Date() : paymentDateVal,
+          remarks: initialPayment.remarks || 'Admission fee payment',
+          collectedById: userId,
+          fallbackCategoryId: initialPayment.feeCategoryId,
+          fallbackPaidPaise: rupeesToPaise(computedPaidRupees),
+          items: initialPayment.items,
         });
 
-        if (studentFee) {
+        if (studentFee && recordedPaise > 0) {
           await db.studentFee.update({
             where: { id: studentFee.id },
-            data: { paidPaise: studentFee.paidPaise + paidPaise },
+            data: { paidPaise: studentFee.paidPaise + recordedPaise },
           });
         }
       }

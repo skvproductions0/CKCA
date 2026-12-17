@@ -1,14 +1,25 @@
 import { useState, useEffect } from 'react';
-import { Plus, CheckCircle2, TrendingUp, Sparkles, ArrowRight, Edit, Save, Trash2, FolderOpen, RefreshCw, RotateCcw, HardDrive } from 'lucide-react';
+import { Plus, CheckCircle2, TrendingUp, Sparkles, ArrowRight, Edit, Save, Trash2, FolderOpen, RefreshCw, RotateCcw, HardDrive, Shield, Eye, EyeOff } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, Badge } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
-import { Modal } from '../../components/ui/Modal';
+import { Modal, ConfirmDialog } from '../../components/ui/Modal';
 import { ROLE_LABELS, ROLE_PERMISSIONS, formatDate, formatCurrency, apiCall } from '../../utils/helpers';
 import { RolloverPreviewResult } from '../../types';
+import {
+  PERMISSION_MODULES,
+  CrudAction,
+  UserPermissionsMap,
+  buildDefaultPermissionsForRole,
+  createEmptyPermissionsMap,
+  createFullPermissionsMap,
+  createReadOnlyPermissionsMap,
+  normalizePermissionsMap,
+} from '../../../shared/permissions';
 
 const PERMISSION_FEATURE_MAP: Record<string, string> = {
   students: 'students',
@@ -34,6 +45,7 @@ const PERMISSION_FEATURE_MAP: Record<string, string> = {
 
 export default function SettingsPage() {
   const { schoolSettings, academicYears, setAcademicYear, refreshSettings, isFeatureEnabled } = useApp();
+  const { user: currentUser, can } = useAuth();
   const { success, error: showError } = useToast();
   const [activeTab, setActiveTab] = useState('school');
   const [form, setForm] = useState<Record<string, string>>({});
@@ -66,6 +78,9 @@ export default function SettingsPage() {
   const [showUserModal, setShowUserModal] = useState(false);
   const [editUserId, setEditUserId] = useState<string | null>(null);
   const [savingUser, setSavingUser] = useState(false);
+  const [showUserPassword, setShowUserPassword] = useState(false);
+  const [deleteUserTarget, setDeleteUserTarget] = useState<{ id: string; username: string; fullName: string } | null>(null);
+  const [deletingUser, setDeletingUser] = useState(false);
   const [userForm, setUserForm] = useState({
     username: '',
     email: '',
@@ -74,6 +89,9 @@ export default function SettingsPage() {
     password: '',
     isActive: true,
   });
+  const [userPermissions, setUserPermissions] = useState<UserPermissionsMap>(
+    () => buildDefaultPermissionsForRole('TEACHER')
+  );
 
   // Grading edit state
   const [editingGrading, setEditingGrading] = useState(false);
@@ -197,21 +215,65 @@ export default function SettingsPage() {
 
   const openAddUserModal = () => {
     setEditUserId(null);
+    setShowUserPassword(false);
     setUserForm({ username: '', email: '', fullName: '', role: 'TEACHER', password: '', isActive: true });
+    setUserPermissions(buildDefaultPermissionsForRole('TEACHER'));
     setShowUserModal(true);
   };
 
   const openEditUserModal = (u: Record<string, unknown>) => {
+    const role = (u.role as string) || 'TEACHER';
     setEditUserId(u.id as string);
+    setShowUserPassword(false);
     setUserForm({
       username: (u.username as string) || '',
       email: (u.email as string) || '',
       fullName: (u.fullName as string) || '',
-      role: (u.role as string) || 'TEACHER',
+      role,
       password: '',
       isActive: Boolean(u.isActive),
     });
+    setUserPermissions(
+      u.permissions
+        ? normalizePermissionsMap(u.permissions, role)
+        : buildDefaultPermissionsForRole(role)
+    );
     setShowUserModal(true);
+  };
+
+  const handleRoleChange = (newRole: string) => {
+    setUserForm((prev) => ({ ...prev, role: newRole }));
+    setUserPermissions(buildDefaultPermissionsForRole(newRole));
+  };
+
+  const toggleModulePermission = (moduleId: string, action: CrudAction, checked: boolean) => {
+    setUserPermissions((prev) => {
+      const current = prev[moduleId] || { read: false, create: false, update: false, delete: false };
+      const next = { ...current, [action]: checked };
+      // Write / Update / Delete requires Read so the user can view the module
+      if (checked && action !== 'read') {
+        next.read = true;
+      }
+      // Unchecking Read clears dependent Write / Update / Delete permissions
+      if (!checked && action === 'read') {
+        next.create = false;
+        next.update = false;
+        next.delete = false;
+      }
+      return { ...prev, [moduleId]: next };
+    });
+  };
+
+  const toggleModuleRowAll = (moduleId: string, allowedActions: CrudAction[]) => {
+    setUserPermissions((prev) => {
+      const current = prev[moduleId] || { read: false, create: false, update: false, delete: false };
+      const allChecked = allowedActions.every((a) => Boolean(current[a]));
+      const next = { read: false, create: false, update: false, delete: false };
+      if (!allChecked) {
+        for (const a of allowedActions) next[a] = true;
+      }
+      return { ...prev, [moduleId]: next };
+    });
   };
 
   const handleSaveUser = async () => {
@@ -220,7 +282,11 @@ export default function SettingsPage() {
       return;
     }
     if (!editUserId && (!userForm.username.trim() || !userForm.password || userForm.password.length < 6)) {
-      showError('Username and Password (min 6 characters) are required.');
+      showError('User ID (Username) and Password (min 6 characters) are required.');
+      return;
+    }
+    if (editUserId && userForm.password.trim() && userForm.password.trim().length < 6) {
+      showError('New password must be at least 6 characters.');
       return;
     }
     setSavingUser(true);
@@ -232,10 +298,11 @@ export default function SettingsPage() {
             email: userForm.email.trim(),
             role: userForm.role,
             isActive: userForm.isActive,
+            permissions: userPermissions,
             ...(userForm.password.trim() ? { password: userForm.password.trim() } : {}),
           })
         );
-        success('User updated successfully');
+        success('User and permissions updated successfully');
       } else {
         await apiCall(() =>
           window.api.auth.createUser({
@@ -244,9 +311,10 @@ export default function SettingsPage() {
             fullName: userForm.fullName.trim(),
             role: userForm.role,
             password: userForm.password,
+            permissions: userPermissions,
           })
         );
-        success('User created successfully');
+        success('User created with custom authorization successfully');
       }
       setShowUserModal(false);
       loadUsers();
@@ -254,6 +322,21 @@ export default function SettingsPage() {
       showError(err instanceof Error ? err.message : 'Failed to save user');
     } finally {
       setSavingUser(false);
+    }
+  };
+
+  const handleDeleteUser = async () => {
+    if (!deleteUserTarget) return;
+    setDeletingUser(true);
+    try {
+      await apiCall(() => window.api.settings.deleteUser(deleteUserTarget.id));
+      success(`User "${deleteUserTarget.username}" deleted`);
+      setDeleteUserTarget(null);
+      loadUsers();
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to delete user');
+    } finally {
+      setDeletingUser(false);
     }
   };
 
@@ -609,46 +692,92 @@ export default function SettingsPage() {
 
       {activeTab === 'users' && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center">
-            <p className="text-sm text-ink-muted">Create and manage staff login accounts and role assignments.</p>
-            <Button size="sm" onClick={openAddUserModal}>
-              <Plus className="w-4 h-4 mr-1" /> Add Staff User
-            </Button>
+          <div className="flex flex-wrap justify-between items-center gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-ink">Staff Users & Module Authorization</h3>
+              <p className="text-xs text-ink-muted">
+                Create users with User ID, Password, Role, and granular Read / Write / Update / Delete access per module.
+              </p>
+            </div>
+            {can('settings', 'create') && (
+              <Button size="sm" onClick={openAddUserModal}>
+                <Plus className="w-4 h-4 mr-1" /> Add User & Permissions
+              </Button>
+            )}
           </div>
           <div className="card overflow-hidden">
             {loading ? <LoadingSpinner /> : (
-              <table className="w-full text-sm">
-                <thead className="table-head">
-                  <tr>
-                    <th className="text-left p-4">Username</th>
-                    <th className="text-left p-4">Name</th>
-                    <th className="text-left p-4">Email</th>
-                    <th className="text-left p-4">Role</th>
-                    <th className="text-left p-4">Status</th>
-                    <th className="text-right p-4">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.map(u => (
-                    <tr key={u.id as string} className="border-t border-subtle">
-                      <td className="p-4 font-mono">{u.username as string}</td>
-                      <td className="p-4 font-medium">{u.fullName as string}</td>
-                      <td className="p-4 text-ink-muted">{u.email as string}</td>
-                      <td className="p-4">{ROLE_LABELS[u.role as string] || (u.role as string)}</td>
-                      <td className="p-4">
-                        <Badge variant={u.isActive ? 'success' : 'danger'}>
-                          {u.isActive ? 'Active' : 'Inactive'}
-                        </Badge>
-                      </td>
-                      <td className="p-4 text-right">
-                        <Button size="sm" variant="secondary" onClick={() => openEditUserModal(u)}>
-                          <Edit className="w-3.5 h-3.5 mr-1" /> Edit
-                        </Button>
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="table-head">
+                    <tr>
+                      <th className="text-left p-4">User ID</th>
+                      <th className="text-left p-4">Name</th>
+                      <th className="text-left p-4">Email</th>
+                      <th className="text-left p-4">Role</th>
+                      <th className="text-left p-4">Module Access</th>
+                      <th className="text-left p-4">Status</th>
+                      <th className="text-right p-4">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {users.map((u) => {
+                      const perms = (u.permissions as UserPermissionsMap | undefined) || buildDefaultPermissionsForRole(u.role as string);
+                      const readableCount = PERMISSION_MODULES.filter((m) => perms[m.id]?.read).length;
+                      const isSelf = currentUser?.id === (u.id as string);
+                      return (
+                        <tr key={u.id as string} className="border-t border-subtle">
+                          <td className="p-4 font-mono font-semibold text-ink">{u.username as string}</td>
+                          <td className="p-4 font-medium">{u.fullName as string}</td>
+                          <td className="p-4 text-ink-muted">{u.email as string}</td>
+                          <td className="p-4">{ROLE_LABELS[u.role as string] || (u.role as string)}</td>
+                          <td className="p-4">
+                            <div className="flex items-center gap-1.5">
+                              <Badge variant={readableCount === PERMISSION_MODULES.length ? 'success' : 'info'}>
+                                {readableCount}/{PERMISSION_MODULES.length} modules
+                              </Badge>
+                              {Boolean(u.hasCustomPermissions) && (
+                                <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-primary-soft text-primary">
+                                  Custom
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="p-4">
+                            <Badge variant={u.isActive ? 'success' : 'danger'}>
+                              {u.isActive ? 'Active' : 'Inactive'}
+                            </Badge>
+                          </td>
+                          <td className="p-4 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {can('settings', 'update') && (
+                                <Button size="sm" variant="secondary" onClick={() => openEditUserModal(u)}>
+                                  <Edit className="w-3.5 h-3.5 mr-1" /> Edit / Access
+                                </Button>
+                              )}
+                              {can('settings', 'delete') && !isSelf && (
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  onClick={() =>
+                                    setDeleteUserTarget({
+                                      id: u.id as string,
+                                      username: u.username as string,
+                                      fullName: u.fullName as string,
+                                    })
+                                  }
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </div>
@@ -772,65 +901,195 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {/* Add / Edit Staff User Modal */}
+      {/* Add / Edit Staff User + Granular Authorization Modal */}
       <Modal
         isOpen={showUserModal}
         onClose={() => setShowUserModal(false)}
-        title={editUserId ? `Edit User: ${userForm.username}` : 'Add New Staff User'}
-        size="md"
+        title={editUserId ? `Edit User & Permissions: ${userForm.username}` : 'Add New User & Module Authorization'}
+        size="xl"
       >
-        <div className="space-y-4">
-          {!editUserId && (
-            <Input
-              label="Username *"
-              placeholder="e.g. teacher2"
-              value={userForm.username}
-              onChange={(e) => setUserForm((prev) => ({ ...prev, username: e.target.value }))}
-            />
-          )}
-          <Input
-            label="Full Name *"
-            placeholder="e.g. Sunita Sharma"
-            value={userForm.fullName}
-            onChange={(e) => setUserForm((prev) => ({ ...prev, fullName: e.target.value }))}
-          />
-          <Input
-            label="Email *"
-            type="email"
-            placeholder="user@school.edu"
-            value={userForm.email}
-            onChange={(e) => setUserForm((prev) => ({ ...prev, email: e.target.value }))}
-          />
-          <Select
-            label="Role *"
-            options={[
-              { value: 'SUPER_ADMIN', label: 'Super Admin' },
-              { value: 'PRINCIPAL', label: 'Principal' },
-              { value: 'ACCOUNTANT', label: 'Accountant' },
-              { value: 'TEACHER', label: 'Teacher' },
-              { value: 'RECEPTIONIST', label: 'Receptionist' },
-            ]}
-            value={userForm.role}
-            onChange={(e) => setUserForm((prev) => ({ ...prev, role: e.target.value }))}
-          />
-          <Input
-            label={editUserId ? 'New Password (leave blank to keep current)' : 'Password * (min 6 chars)'}
-            type="password"
-            placeholder={editUserId ? '••••••••' : 'Enter password'}
-            value={userForm.password}
-            onChange={(e) => setUserForm((prev) => ({ ...prev, password: e.target.value }))}
-          />
-          {editUserId && (
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={userForm.isActive}
-                onChange={(e) => setUserForm((prev) => ({ ...prev, isActive: e.target.checked }))}
-                className="rounded border-subtle text-primary focus:ring-[var(--color-primary-ring)]"
+        <div className="space-y-5">
+          {/* Credentials & Role */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 p-4 rounded-xl bg-surface-muted/50 border border-subtle">
+            {!editUserId ? (
+              <Input
+                label="User ID (Username) *"
+                placeholder="e.g. teacher2"
+                value={userForm.username}
+                onChange={(e) => setUserForm((prev) => ({ ...prev, username: e.target.value }))}
               />
-              <span>Account Active (can log in)</span>
-            </label>
-          )}
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold text-ink-secondary mb-1.5">User ID (Username)</label>
+                <div className="input bg-surface-muted text-ink-muted font-mono flex items-center">
+                  {userForm.username}
+                </div>
+              </div>
+            )}
+            <Input
+              label="Full Name *"
+              placeholder="e.g. Sunita Sharma"
+              value={userForm.fullName}
+              onChange={(e) => setUserForm((prev) => ({ ...prev, fullName: e.target.value }))}
+            />
+            <Input
+              label="Email *"
+              type="email"
+              placeholder="user@school.edu"
+              value={userForm.email}
+              onChange={(e) => setUserForm((prev) => ({ ...prev, email: e.target.value }))}
+            />
+            <Select
+              label="Role *"
+              options={[
+                { value: 'SUPER_ADMIN', label: 'Super Admin' },
+                { value: 'PRINCIPAL', label: 'Principal' },
+                { value: 'ACCOUNTANT', label: 'Accountant' },
+                { value: 'TEACHER', label: 'Teacher' },
+                { value: 'RECEPTIONIST', label: 'Receptionist' },
+              ]}
+              value={userForm.role}
+              onChange={(e) => handleRoleChange(e.target.value)}
+            />
+            <div className="relative">
+              <Input
+                label={editUserId ? 'New Password (optional)' : 'Password * (min 6 chars)'}
+                type={showUserPassword ? 'text' : 'password'}
+                placeholder={editUserId ? 'Leave blank to keep current' : 'Enter password'}
+                value={userForm.password}
+                onChange={(e) => setUserForm((prev) => ({ ...prev, password: e.target.value }))}
+              />
+              <button
+                type="button"
+                onClick={() => setShowUserPassword((prev) => !prev)}
+                className="absolute right-3 top-[33px] text-ink-muted hover:text-ink"
+                title={showUserPassword ? 'Hide password' : 'Show password'}
+              >
+                {showUserPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            {editUserId && (
+              <div className="flex items-end pb-2">
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={userForm.isActive}
+                    onChange={(e) => setUserForm((prev) => ({ ...prev, isActive: e.target.checked }))}
+                    className="rounded border-subtle text-primary focus:ring-[var(--color-primary-ring)]"
+                  />
+                  <span className="font-medium text-ink">Account Active (can log in)</span>
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* Per-Function Read / Write / Update / Delete Authorization Matrix */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Shield className="w-4 h-4 text-primary" />
+                <div>
+                  <h4 className="text-sm font-semibold text-ink">
+                    Function Authorization (Read / Write / Update / Delete)
+                  </h4>
+                  <p className="text-xs text-ink-muted">
+                    Select exactly what this user can view, create, edit, or delete in each section.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setUserPermissions(createFullPermissionsMap())}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary/10 text-primary hover:bg-primary/15 transition-colors"
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUserPermissions(createReadOnlyPermissionsMap())}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-surface-muted border border-subtle text-ink-secondary hover:bg-surface-hover transition-colors"
+                >
+                  Read Only
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUserPermissions(buildDefaultPermissionsForRole(userForm.role))}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-surface-muted border border-subtle text-ink-secondary hover:bg-surface-hover transition-colors"
+                >
+                  Role Default
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUserPermissions(createEmptyPermissionsMap())}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-surface-muted border border-subtle text-[var(--status-danger-fg)] hover:bg-surface-hover transition-colors"
+                >
+                  Clear All
+                </button>
+              </div>
+            </div>
+
+            <div className="border border-subtle rounded-xl overflow-hidden max-h-[340px] overflow-y-auto scrollbar-subtle">
+              <table className="w-full text-xs sm:text-sm">
+                <thead className="table-head sticky top-0 z-10 border-b border-subtle">
+                  <tr>
+                    <th className="text-left p-3">Module / Function</th>
+                    <th className="text-center p-3 w-20">Read</th>
+                    <th className="text-center p-3 w-20">Write</th>
+                    <th className="text-center p-3 w-20">Update</th>
+                    <th className="text-center p-3 w-20">Delete</th>
+                    <th className="text-center p-3 w-20">Full</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {PERMISSION_MODULES.map((mod) => {
+                    const perms = userPermissions[mod.id] || { read: false, create: false, update: false, delete: false };
+                    const allChecked = mod.actions.every((a) => Boolean(perms[a]));
+                    return (
+                      <tr key={mod.id} className="border-t border-subtle hover:bg-surface-hover/50">
+                        <td className="p-3">
+                          <div className="font-semibold text-ink">{mod.label}</div>
+                          <div className="text-[11px] text-ink-muted">{mod.description}</div>
+                        </td>
+                        {(['read', 'create', 'update', 'delete'] as CrudAction[]).map((action) => {
+                          const supported = mod.actions.includes(action);
+                          return (
+                            <td key={action} className="p-3 text-center">
+                              {supported ? (
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(perms[action])}
+                                  onChange={(e) => toggleModulePermission(mod.id, action, e.target.checked)}
+                                  className="table-checkbox"
+                                  aria-label={`${mod.label} ${action}`}
+                                />
+                              ) : (
+                                <span className="text-ink-muted select-none">—</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                        <td className="p-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => toggleModuleRowAll(mod.id, mod.actions)}
+                            className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                              allChecked
+                                ? 'bg-primary text-white'
+                                : 'bg-surface-muted text-ink-secondary hover:bg-surface-hover border border-subtle'
+                            }`}
+                          >
+                            {allChecked ? 'All' : 'Toggle'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2 pt-3 border-t border-subtle">
             <Button variant="secondary" onClick={() => setShowUserModal(false)}>Cancel</Button>
             <Button onClick={handleSaveUser} loading={savingUser}>
@@ -839,6 +1098,17 @@ export default function SettingsPage() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteUserTarget)}
+        onClose={() => setDeleteUserTarget(null)}
+        onConfirm={handleDeleteUser}
+        title="Delete Staff User"
+        message={`Are you sure you want to remove "${deleteUserTarget?.fullName}" (@${deleteUserTarget?.username})? They will immediately lose login access.`}
+        confirmText="Delete User"
+        variant="danger"
+        loading={deletingUser}
+      />
 
       <Modal
         isOpen={showAddYearModal}

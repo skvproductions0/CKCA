@@ -13,7 +13,6 @@ import { hasPermission, cn, getLocalFileUrl } from '../../utils/helpers';
 interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
-  hasCreatorBanner?: boolean;
 }
 
 export const navItems = [
@@ -33,11 +32,11 @@ export const navItems = [
   { path: '/results', label: 'Results', icon: BarChart3, permission: 'results', featureId: 'results' },
   { path: '/reports', label: 'Reports', icon: PieChart, permission: 'reports', featureId: 'reports' },
   { path: '/notifications', label: 'Notifications', icon: Bell, permission: 'notifications', featureId: 'notifications' },
-  { path: '/backup', label: 'Backup & Restore', icon: Database, permission: '*', featureId: 'backup' },
-  { path: '/settings', label: 'Settings', icon: Settings, permission: 'settings.limited' },
+  { path: '/backup', label: 'Backup & Restore', icon: Database, permission: 'backup', featureId: 'backup' },
+  { path: '/settings', label: 'Settings', icon: Settings, permission: 'settings' },
 ];
 
-export function Sidebar({ collapsed, onToggle, hasCreatorBanner }: SidebarProps) {
+export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const { user } = useAuth();
   const { schoolSettings, isFeatureEnabled } = useApp();
   const logoUrl = getLocalFileUrl(schoolSettings?.logoPath as string | undefined);
@@ -48,19 +47,21 @@ export function Sidebar({ collapsed, onToggle, hasCreatorBanner }: SidebarProps)
   }, [logoUrl]);
 
   const filteredItems = navItems.filter(item => {
-    if (!user || !hasPermission(user.role, item.permission)) return false;
+    if (!user || !hasPermission(user, item.permission, 'read')) return false;
     if (item.featureId && !isFeatureEnabled(item.featureId)) return false;
     return true;
   });
 
   return (
     <aside className={cn(
-      'fixed left-0 bg-sidebar text-sidebar-text border-r border-subtle z-40 transition-all duration-300 flex flex-col',
-      hasCreatorBanner ? 'top-9 h-[calc(100%-2.25rem)]' : 'top-0 h-full',
+      'flex-shrink-0 h-full bg-sidebar text-sidebar-text border-r border-subtle z-40 transition-[width] duration-300 ease-in-out flex flex-col overflow-hidden',
       collapsed ? 'w-[70px]' : 'w-[260px]'
     )}>
-      {/* Brand header */}
-      <div className="flex items-center gap-3 px-4 h-14 border-b border-subtle flex-shrink-0">
+      {/* Brand header — matches TopNav h-16 so horizontal divider aligns seamlessly */}
+      <div className={cn(
+        'flex items-center h-16 border-b border-subtle flex-shrink-0',
+        collapsed ? 'justify-center px-2' : 'gap-3 px-4'
+      )}>
         <div
           className={cn(
             'w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden',
@@ -93,15 +94,14 @@ export function Sidebar({ collapsed, onToggle, hasCreatorBanner }: SidebarProps)
         )}
       </div>
 
-      {/* Compact Flat Navigation: fits all items without scrolling, with subtle scrollbar fallback */}
-      <nav className="flex-1 overflow-y-auto scrollbar-subtle py-2 px-2.5 space-y-0.5">
+      {/* Compact Flat Navigation: hides scrollbar while preserving wheel/trackpad scroll on smaller viewports */}
+      <nav className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar py-2 px-2.5 space-y-0.5">
         {filteredItems.map(item => (
           <NavLink
             key={item.path}
             to={item.path}
             className={({ isActive }) => cn(
-              'relative flex items-center gap-3 px-3 py-1.5 rounded-xl text-[13px] transition-all duration-150',
-              collapsed && 'justify-center px-2',
+              'relative flex items-center gap-3 pl-[17px] pr-3 py-1.5 rounded-xl text-[13px] transition-colors duration-150 whitespace-nowrap',
               isActive
                 ? 'bg-sidebar-active text-primary font-semibold'
                 : 'text-sidebar-text font-medium hover:bg-sidebar-hover hover:text-ink'
@@ -117,7 +117,12 @@ export function Sidebar({ collapsed, onToggle, hasCreatorBanner }: SidebarProps)
                   />
                 )}
                 <item.icon className={cn('w-4 h-4 flex-shrink-0', isActive ? 'text-primary' : 'text-ink-muted')} />
-                {!collapsed && <span className="truncate">{item.label}</span>}
+                <span className={cn(
+                  'truncate transition-opacity duration-200',
+                  collapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100'
+                )}>
+                  {item.label}
+                </span>
               </>
             )}
           </NavLink>

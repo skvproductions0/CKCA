@@ -632,3 +632,142 @@ export async function getPaymentById(id: string, schoolId?: string) {
   }
   return payment;
 }
+
+export interface AdmissionFeeItemInput {
+  feeCategoryId?: string;
+  customName?: string;
+  totalAmount?: number;
+  paidAmount?: number;
+}
+
+/**
+ * Records one or more FeePayment rows for initial payments collected during admission.
+ * Supports multi-category fee items and custom "Other" fee labels with atomic receipt numbering.
+ */
+export async function recordAdmissionFeePayments(
+  txOrDb: Parameters<Parameters<ReturnType<typeof getPrismaClient>['$transaction']>[0]>[0] | ReturnType<typeof getPrismaClient>,
+  params: {
+    schoolId?: string | null;
+    studentId: string;
+    academicYearId: string;
+    year: number;
+    initialTotalDuePaise: number;
+    paymentMethod?: string;
+    paymentDate?: Date;
+    remarks?: string | null;
+    collectedById?: string;
+    fallbackCategoryId?: string;
+    fallbackPaidPaise?: number;
+    items?: AdmissionFeeItemInput[];
+  }
+): Promise<number> {
+  const {
+    schoolId,
+    studentId,
+    academicYearId,
+    year,
+    initialTotalDuePaise,
+    paymentMethod = 'CASH',
+    paymentDate = new Date(),
+    remarks,
+    collectedById,
+    fallbackCategoryId,
+    fallbackPaidPaise = 0,
+    items,
+  } = params;
+
+  const lineItems: Array<{ feeCategoryId?: string; customName?: string; paidPaise: number }> =
+    Array.isArray(items) && items.length > 0
+      ? items
+          .map((item) => ({
+            feeCategoryId: item.feeCategoryId,
+            customName: item.customName,
+            paidPaise: Math.max(0, rupeesToPaise(Number(item.paidAmount || 0))),
+          }))
+          .filter((item) => item.paidPaise > 0)
+      : fallbackPaidPaise > 0
+        ? [{ feeCategoryId: fallbackCategoryId, paidPaise: fallbackPaidPaise }]
+        : [];
+
+  if (lineItems.length === 0) return 0;
+
+  let validCollectedById: string | null = null;
+  if (collectedById) {
+    const collector = await txOrDb.user.findUnique({ where: { id: collectedById } });
+    if (collector) validCollectedById = collector.id;
+  }
+
+  let receiptCounter = await txOrDb.receiptCounter.findFirst({
+    where: { year, ...(schoolId ? { schoolId } : {}) },
+  });
+  if (!receiptCounter) {
+    receiptCounter = await txOrDb.receiptCounter.create({
+      data: { year, counter: 0, ...(schoolId ? { schoolId } : {}) },
+    });
+  }
+
+  let otherFallbackCatId: string | null = null;
+  const needsOtherFallback = lineItems.some((item) => !item.feeCategoryId && item.customName);
+  if (needsOtherFallback) {
+    const otherCat = await txOrDb.feeCategory.findFirst({
+      where: {
+        name: { contains: 'Other' },
+        ...(schoolId ? { OR: [{ schoolId }, { schoolId: null }] } : {}),
+      },
+      orderBy: { sortOrder: 'asc' },
+    });
+    if (otherCat) otherFallbackCatId = otherCat.id;
+  }
+
+  let currentCounter = receiptCounter.counter;
+  let runningDue = Math.max(0, initialTotalDuePaise);
+  let totalPaidRecorded = 0;
+
+  for (const item of lineItems) {
+    currentCounter += 1;
+
+    let validFeeCategoryId: string | null = null;
+    if (item.feeCategoryId) {
+      const cat = await txOrDb.feeCategory.findUnique({ where: { id: item.feeCategoryId } });
+      if (cat) validFeeCategoryId = cat.id;
+    } else if (item.customName && otherFallbackCatId) {
+      validFeeCategoryId = otherFallbackCatId;
+    }
+
+    const previousDuePaise = runningDue;
+    const currentDuePaise = Math.max(0, previousDuePaise - item.paidPaise);
+    runningDue = currentDuePaise;
+
+    const baseRemarks = remarks?.trim() || 'Admission fee payment';
+    const itemRemarks = item.customName
+      ? `${item.customName.trim()} — ${baseRemarks}`
+      : baseRemarks;
+
+    await txOrDb.feePayment.create({
+      data: {
+        ...(schoolId ? { schoolId } : {}),
+        receiptNumber: `REC-${year}-${String(currentCounter).padStart(5, '0')}`,
+        studentId,
+        academicYearId,
+        feeCategoryId: validFeeCategoryId,
+        amountPaise: item.paidPaise,
+        paymentDate,
+        paymentMethod,
+        previousDuePaise,
+        currentDuePaise,
+        remarks: itemRemarks,
+        collectedById: validCollectedById,
+        status: 'COMPLETED',
+      },
+    });
+
+    totalPaidRecorded += item.paidPaise;
+  }
+
+  await txOrDb.receiptCounter.update({
+    where: { id: receiptCounter.id },
+    data: { counter: currentCounter },
+  });
+
+  return totalPaidRecorded;
+}

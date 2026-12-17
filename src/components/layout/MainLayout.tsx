@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { TopNav } from './TopNav';
-import { cn } from '../../utils/helpers';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
@@ -21,9 +20,9 @@ export function MainLayout() {
   const hasCreatorBanner = isCreator && Boolean(impersonatedSchoolId);
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col">
+    <div className="h-screen overflow-hidden bg-canvas text-ink flex flex-col">
       {hasCreatorBanner && (
-        <div className="fixed top-0 left-0 right-0 z-50 h-9 bg-primary text-white px-4 flex items-center justify-between text-xs font-medium shadow-md">
+        <div className="flex-shrink-0 z-50 h-9 bg-primary text-white px-4 flex items-center justify-between text-xs font-medium shadow-md">
           <div className="flex items-center gap-2">
             <span className="bg-black/25 px-2 py-0.5 rounded-md font-bold uppercase tracking-wider flex items-center gap-1">
               <ShieldAlert className="w-3.5 h-3.5" /> Creator Mode
@@ -42,22 +41,21 @@ export function MainLayout() {
         </div>
       )}
 
-      <Sidebar
-        collapsed={sidebarCollapsed}
-        onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
-        hasCreatorBanner={hasCreatorBanner}
-      />
-      <TopNav sidebarCollapsed={sidebarCollapsed} hasCreatorBanner={hasCreatorBanner} />
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <Sidebar
+          collapsed={sidebarCollapsed}
+          onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
+        />
 
-      <main className={cn(
-        'min-h-screen transition-all duration-300',
-        hasCreatorBanner ? 'pt-24' : 'pt-16',
-        sidebarCollapsed ? 'pl-[70px]' : 'pl-[260px]'
-      )}>
-        <div className="p-5">
-          <Outlet />
+        <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
+          <TopNav />
+          <main className="flex-1 overflow-y-auto overflow-x-hidden scrollbar-subtle">
+            <div className="p-5">
+              <Outlet />
+            </div>
+          </main>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Search, MoreVertical, Eye, Trash2, Users, Archive, Printer, FileDown, IdCard } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination, NameAvatar, TableCheckbox } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
@@ -15,7 +16,7 @@ import { Student } from '../../types';
 /* ── 3-dot action menu per row ─────────────────────────────────────────── */
 function RowMenu({ onView, onDelete }: {
   onView: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -47,14 +48,18 @@ function RowMenu({ onView, onDelete }: {
             <Eye className="w-3.5 h-3.5 text-primary" />
             View Details
           </button>
-          <div className="h-px bg-surface-muted mx-2 my-0.5" />
-          <button
-            onClick={() => { setOpen(false); onDelete(); }}
-            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] transition-colors"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Delete
-          </button>
+          {onDelete && (
+            <>
+              <div className="h-px bg-surface-muted mx-2 my-0.5" />
+              <button
+                onClick={() => { setOpen(false); onDelete(); }}
+                className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)] transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -71,6 +76,7 @@ interface ClassOption {
 /* ── Main page ─────────────────────────────────────────────────────────── */
 export default function StudentsPage() {
   const { academicYear, schoolSettings } = useApp();
+  const { can } = useAuth();
   const { success, error: showError } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -351,13 +357,17 @@ export default function StudentsPage() {
               <FileDown className="w-4 h-4 text-primary" />
               Export PDF
             </Button>
-            <Button variant="secondary" onClick={() => navigate('/students/deleted')}>
-              <Archive className="w-4 h-4 text-[var(--status-warning-fg)]" />
-              Recycle Bin
-            </Button>
-            <Button onClick={() => navigate('/students/add')}>
-              <Plus className="w-4 h-4" /> Add Student
-            </Button>
+            {(can('students', 'update') || can('students', 'delete')) && (
+              <Button variant="secondary" onClick={() => navigate('/students/deleted')}>
+                <Archive className="w-4 h-4 text-[var(--status-warning-fg)]" />
+                Recycle Bin
+              </Button>
+            )}
+            {can('students', 'create') && (
+              <Button onClick={() => navigate('/students/add')}>
+                <Plus className="w-4 h-4" /> Add Student
+              </Button>
+            )}
           </div>
         }
       />
@@ -401,7 +411,7 @@ export default function StudentsPage() {
 
       <div className="card overflow-hidden">
         {loading ? <LoadingSpinner /> : students.length === 0 ? (
-          <EmptyState title="No students found" description="Add your first student or clear filters" icon={<Users className="w-12 h-12" />} action={<Button onClick={() => navigate('/students/add')}><Plus className="w-4 h-4" /> Add Student</Button>} />
+          <EmptyState title="No students found" description="Add your first student or clear filters" icon={<Users className="w-12 h-12" />} action={can('students', 'create') ? <Button onClick={() => navigate('/students/add')}><Plus className="w-4 h-4" /> Add Student</Button> : undefined} />
         ) : (
           <>
             <div className="overflow-x-auto">
@@ -471,7 +481,7 @@ export default function StudentsPage() {
                           <div className="flex items-center justify-end">
                             <RowMenu
                               onView={() => navigate(`/students/${student.id}`)}
-                              onDelete={() => setDeleteStudent(student)}
+                              onDelete={can('students', 'delete') ? () => setDeleteStudent(student) : undefined}
                             />
                           </div>
                         </td>

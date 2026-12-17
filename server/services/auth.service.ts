@@ -3,6 +3,13 @@ import { v4 as uuidv4 } from 'uuid';
 import { getPrismaClient } from '../database/client';
 import { checkSchoolLimits } from './feature.service';
 import { isMaintenanceModeActive, getMaintenanceMessage } from './system.service';
+import {
+  CrudAction,
+  UserPermissionsMap,
+  checkModuleCrudPermission,
+  normalizePermissionsMap,
+  parseUserPermissions,
+} from '../../shared/permissions';
 
 export type Role = 'CREATOR' | 'SUPER_ADMIN' | 'PRINCIPAL' | 'ACCOUNTANT' | 'TEACHER' | 'RECEPTIONIST';
 
@@ -150,8 +157,9 @@ export async function login(
     user.schoolId
   );
 
-  const { passwordHash: _, ...safeUser } = user;
-  return { user: safeUser, token, expiresAt, school: activeSchool };
+  const { passwordHash: _, permissionsJson, ...safeUser } = user;
+  const permissions = parseUserPermissions(user.role, permissionsJson);
+  return { user: { ...safeUser, permissions }, token, expiresAt, school: activeSchool };
 }
 
 export async function logout(token: string) {
@@ -205,8 +213,9 @@ export async function validateSession(token: string) {
     data: { lastActiveAt: new Date() },
   }).catch(() => {});
 
-  const { passwordHash: _, ...safeUser } = session.user;
-  return safeUser;
+  const { passwordHash: _, permissionsJson, ...safeUser } = session.user;
+  const permissions = parseUserPermissions(session.user.role, permissionsJson);
+  return { ...safeUser, permissions };
 }
 
 export async function updateUserPassword(userId: string, newPassword: string) {
@@ -230,30 +239,57 @@ export async function createUser(data: {
   fullName: string;
   role: Role;
   schoolId?: string | null;
+  permissions?: UserPermissionsMap | null;
 }) {
   if (data.role === 'CREATOR') {
     throw new Error('Creator account cannot be created from the UI.');
+  }
+  const username = data.username?.trim();
+  const email = data.email?.trim();
+  const fullName = data.fullName?.trim();
+  const password = data.password?.trim();
+  if (!username || !email || !fullName || !password || password.length < 6) {
+    throw new Error('Username, Full Name, Email, and Password (min 6 chars) are required.');
   }
   if (data.schoolId) {
     await checkSchoolLimits(data.schoolId, 'STAFF');
   }
   const db = getPrismaClient();
-  const passwordHash = await hashPassword(data.password);
+  const existing = await db.user.findFirst({
+    where: {
+      OR: [{ username }, { email }],
+    },
+    select: { id: true, username: true, email: true },
+  });
+  if (existing) {
+    if (existing.username.toLowerCase() === username.toLowerCase()) {
+      throw new Error(`Username "${username}" is already taken.`);
+    }
+    throw new Error(`Email "${email}" is already registered.`);
+  }
+  const passwordHash = await hashPassword(password);
+  const normalizedPermissions = data.permissions
+    ? normalizePermissionsMap(data.permissions, data.role)
+    : null;
   const user = await db.user.create({
     data: {
-      username: data.username,
-      email: data.email,
+      username,
+      email,
       passwordHash,
-      fullName: data.fullName,
+      fullName,
       role: data.role,
       schoolId: data.schoolId || null,
+      permissionsJson: normalizedPermissions ? JSON.stringify(normalizedPermissions) : null,
     },
   });
-  const { passwordHash: _, ...safeUser } = user;
+  const { passwordHash: _, permissionsJson, ...safeUser } = user;
   import('./localDataSync.service')
     .then((m) => m.scheduleLocalDataSync())
     .catch(() => {});
-  return safeUser;
+  return {
+    ...safeUser,
+    permissions: parseUserPermissions(user.role, permissionsJson),
+  };
 }
 
 export async function createAuditLog(
@@ -313,10 +349,11 @@ export const ROLE_PERMISSIONS: Record<Role, string[]> = {
   ],
 };
 
-export function hasPermission(role: string, permission: string): boolean {
-  const perms = ROLE_PERMISSIONS[role as Role] || [];
-  if (perms.includes('*')) return true;
-  if (perms.includes(permission)) return true;
-  const module = permission.split('.')[0];
-  return perms.some(p => p === module || p.startsWith(module + '.'));
+export function hasPermission(
+  role: string,
+  permission: string,
+  action?: CrudAction | 'write',
+  permissions?: UserPermissionsMap | null
+): boolean {
+  return checkModuleCrudPermission(role, permissions, permission, action);
 }

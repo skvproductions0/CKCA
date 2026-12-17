@@ -1,3 +1,9 @@
+import {
+  CrudAction,
+  UserPermissionsMap,
+  checkModuleCrudPermission,
+} from '../../shared/permissions';
+
 export function formatCurrency(paise: number, symbol = '₹'): string {
   const rupees = paise / 100;
   return `${symbol}${rupees.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
@@ -77,12 +83,16 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
   RECEPTIONIST: ['students', 'admissions', 'fees.view', 'students.search'],
 };
 
-export function hasPermission(role: string, permission: string): boolean {
-  const perms = ROLE_PERMISSIONS[role] || [];
-  if (perms.includes('*')) return true;
-  if (perms.includes(permission)) return true;
-  const module = permission.split('.')[0];
-  return perms.some(p => p === module || p.startsWith(module + '.'));
+export function hasPermission(
+  userOrRole: string | { role: string; permissions?: UserPermissionsMap | null } | null | undefined,
+  permission: string,
+  action: CrudAction | 'write' = 'read'
+): boolean {
+  if (!userOrRole) return false;
+  if (typeof userOrRole === 'string') {
+    return checkModuleCrudPermission(userOrRole, null, permission, action);
+  }
+  return checkModuleCrudPermission(userOrRole.role, userOrRole.permissions, permission, action);
 }
 
 export async function apiCall<T>(fn: () => Promise<{ success: boolean; data?: T; error?: string }>): Promise<T> {

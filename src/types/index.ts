@@ -1,3 +1,5 @@
+import type { UserPermissionsMap } from '../../shared/permissions';
+
 export interface ApiResponse<T = unknown> {
   success: boolean;
   data?: T;
@@ -10,6 +12,8 @@ export interface User {
   email: string;
   fullName: string;
   role: 'CREATOR' | 'SUPER_ADMIN' | 'PRINCIPAL' | 'ACCOUNTANT' | 'TEACHER' | 'RECEPTIONIST';
+  permissions?: UserPermissionsMap;
+  hasCustomPermissions?: boolean;
   isActive: boolean;
   lastLoginAt?: string;
   createdAt: string;
@@ -436,6 +440,7 @@ declare global {
         updateSchool: (data: unknown) => Promise<ApiResponse>;
         getUsers: () => Promise<ApiResponse>;
         updateUser: (id: string, data: unknown) => Promise<ApiResponse>;
+        deleteUser: (id: string) => Promise<ApiResponse>;
       };
       audit: { list: (filters?: unknown) => Promise<ApiResponse> };
       notifications: {

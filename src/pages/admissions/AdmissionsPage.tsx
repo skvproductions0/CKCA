@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, Badge, NameAvatar, TableCheckbox } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
@@ -10,6 +11,7 @@ import { formatDate, apiCall } from '../../utils/helpers';
 
 export default function AdmissionsPage() {
   const { academicYear } = useApp();
+  const { can } = useAuth();
   const { success, error: showError } = useToast();
   const navigate = useNavigate();
   const [admissions, setAdmissions] = useState<Record<string, unknown>[]>([]);
@@ -66,9 +68,11 @@ export default function AdmissionsPage() {
         title="Admissions"
         subtitle="Manage admission applications"
         actions={
-          <Button onClick={() => navigate('/admissions/new')}>
-            <Plus className="w-4 h-4 mr-1.5" /> New Admission
-          </Button>
+          can('admissions', 'create') ? (
+            <Button onClick={() => navigate('/admissions/new')}>
+              <Plus className="w-4 h-4 mr-1.5" /> New Admission
+            </Button>
+          ) : undefined
         }
       />
 
@@ -116,15 +120,17 @@ export default function AdmissionsPage() {
                   <td className="p-4"><Badge variant={a.status === 'ENROLLED' ? 'success' : a.status === 'PENDING' ? 'warning' : 'info'}>{a.status as string}</Badge></td>
                   <td className="p-4 text-right">
                     <div className="flex justify-end items-center gap-2">
-                      {a.status === 'PENDING' && <Button size="sm" onClick={() => handleApprove(rowId)}>Approve</Button>}
-                      <button
-                        type="button"
-                        onClick={() => setDeleteId(rowId)}
-                        className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)]"
-                        title="Delete Admission"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {a.status === 'PENDING' && can('admissions', 'update') && <Button size="sm" onClick={() => handleApprove(rowId)}>Approve</Button>}
+                      {can('admissions', 'delete') && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteId(rowId)}
+                          className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)]"
+                          title="Delete Admission"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
