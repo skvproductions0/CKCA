@@ -452,11 +452,10 @@ export default function AdmissionFormPage() {
                     const formatted = formatAadhaar(e.target.value);
                     setForm((prev) => ({ ...prev, aadhaarNumber: formatted }));
                   }}
-                  className={`input w-full font-mono tracking-widest ${
-                    aadhaarDigitsOnly.length > 0 && aadhaarDigitsOnly.length !== 12
+                  className={`input w-full font-mono tracking-widest ${aadhaarDigitsOnly.length > 0 && aadhaarDigitsOnly.length !== 12
                       ? 'border-[var(--status-danger-fg)] focus:ring-[var(--status-danger-fg)]'
                       : ''
-                  }`}
+                    }`}
                 />
                 {aadhaarDigitsOnly.length > 0 && aadhaarDigitsOnly.length !== 12 && (
                   <p className="text-xs text-[var(--status-danger-fg)] mt-1">
@@ -515,8 +514,8 @@ export default function AdmissionFormPage() {
                 !form.classId
                   ? '← Select class first'
                   : sectionOptions.length === 0
-                  ? 'No sections'
-                  : 'Select section'
+                    ? 'No sections'
+                    : 'Select section'
               }
               value={form.sectionId}
               onChange={(e) => setForm((prev) => ({ ...prev, sectionId: e.target.value }))}
@@ -745,7 +744,7 @@ export default function AdmissionFormPage() {
               </span>
             )}
           </div>
-
+          1
           {/* Attached Documents List */}
           {documents.length > 0 && (
             <div className="mb-6 space-y-2">
@@ -1013,11 +1012,10 @@ export default function AdmissionFormPage() {
                 <div>
                   <span className="text-xs text-ink-muted block">Remaining Due:</span>
                   <strong
-                    className={`text-base ${
-                      Number(feeForm.totalAmount || 0) - Number(feeForm.paidAmount || 0) > 0
+                    className={`text-base ${Number(feeForm.totalAmount || 0) - Number(feeForm.paidAmount || 0) > 0
                         ? 'text-[var(--status-warning-fg)]'
                         : 'text-ink'
-                    }`}
+                      }`}
                   >
                     ₹{Math.max(
                       0,

@@ -12,6 +12,8 @@
     "compile:electron": "tsc -p tsconfig.electron.json",
     "electron:dev": "npm run compile:electron && concurrently -k \"cross-env VITE_CJS_IGNORE_WARNING=true vite --port 5173 --strictPort\" \"wait-on tcp:localhost:5173 && node electron/launch-dev.cjs\"",
     "electron:build": "npm run build && electron-builder --win",
+    "test:e2e": "playwright test",
+    "test:stress": "playwright test tests/heavy-stress.spec.ts",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",

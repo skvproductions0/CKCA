@@ -260,14 +260,30 @@ export const CHANNEL_FEATURE_MAP: Record<string, string> = {
   'exams:create': 'examinations',
   'exams:update': 'examinations',
   'exams:delete': 'examinations',
+  'exams:schedule:save': 'examinations',
+  'exams:admitCards': 'examinations',
   'grading:list': 'examinations',
   'grading:update': 'examinations',
+
+  // Timetable, Payroll, Expenses & Promotions
+  'timetable:list': 'classes',
+  'timetable:save': 'classes',
+  'timetable:delete': 'classes',
+  'payroll:summary': 'fees',
+  'payroll:pay': 'fees',
+  'payroll:cancel': 'fees',
+  'expenses:list': 'fees',
+  'expenses:create': 'fees',
+  'expenses:delete': 'fees',
+  'promotions:preview': 'students',
+  'promotions:execute': 'students',
 
   // Results
   'results:entry': 'results',
   'results:save': 'results',
   'results:student': 'results',
   'results:rankings': 'results',
+  'results:sheet': 'results',
 
   // Reports
   'fees:reports': 'reports',

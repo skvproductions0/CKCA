@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Edit, Trash2 } from 'lucide-react';
+import { Plus, Edit, Trash2, Ticket } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner } from '../../components/ui/Common';
@@ -7,10 +7,11 @@ import { Button } from '../../components/ui/Button';
 import { Modal, ConfirmDialog } from '../../components/ui/Modal';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
+import { AdmitCardModal } from '../../components/exams/AdmitCardModal';
 import { formatDate, apiCall } from '../../utils/helpers';
 
 export default function ExaminationsPage() {
-  const { academicYear } = useApp();
+  const { academicYear, schoolSettings } = useApp();
   const { success, error: showError } = useToast();
   const [exams, setExams] = useState<Record<string, unknown>[]>([]);
   const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
@@ -18,6 +19,7 @@ export default function ExaminationsPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [admitExamId, setAdmitExamId] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', classId: '', startDate: '', endDate: '' });
 
   useEffect(() => { loadData(); }, [academicYear?.id]);
@@ -118,29 +120,36 @@ export default function ExaminationsPage() {
         {exams.map(ex => {
           const cls = ex.class as { name: string };
           return (
-            <div key={ex.id as string} className="card p-5 flex justify-between items-start gap-2">
-              <div>
-                <h3 className="font-semibold text-lg">{ex.name as string}</h3>
-                <p className="text-sm text-ink-muted mt-1">Class {cls?.name}</p>
-                <p className="text-sm mt-3">{formatDate(ex.startDate as string)} — {formatDate(ex.endDate as string)}</p>
+            <div key={ex.id as string} className="card p-5 flex flex-col justify-between gap-4">
+              <div className="flex justify-between items-start gap-2">
+                <div>
+                  <h3 className="font-semibold text-lg">{ex.name as string}</h3>
+                  <p className="text-sm text-ink-muted mt-1">Class {cls?.name}</p>
+                  <p className="text-sm mt-3">{formatDate(ex.startDate as string)} — {formatDate(ex.endDate as string)}</p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(ex)}
+                    className="p-1.5 rounded-lg text-ink-muted hover:text-primary hover:bg-surface-hover"
+                    title="Edit Exam"
+                  >
+                    <Edit className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteId(ex.id as string)}
+                    className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)]"
+                    title="Delete Exam"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => openEditModal(ex)}
-                  className="p-1.5 rounded-lg text-ink-muted hover:text-primary hover:bg-surface-hover"
-                  title="Edit Exam"
-                >
-                  <Edit className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteId(ex.id as string)}
-                  className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)]"
-                  title="Delete Exam"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+              <div className="pt-3 border-t border-subtle flex justify-end">
+                <Button size="sm" variant="secondary" onClick={() => setAdmitExamId(ex.id as string)}>
+                  <Ticket className="w-3.5 h-3.5" /> Admit Cards &amp; Date Sheet
+                </Button>
               </div>
             </div>
           );
@@ -164,6 +173,13 @@ export default function ExaminationsPage() {
         onConfirm={handleDelete}
         title="Delete Examination"
         message="Are you sure you want to delete this examination? All marks/results recorded for this exam will also be deleted."
+      />
+
+      <AdmitCardModal
+        isOpen={Boolean(admitExamId)}
+        onClose={() => setAdmitExamId(null)}
+        examId={admitExamId}
+        schoolSettings={schoolSettings}
       />
     </div>
   );

@@ -29,6 +29,9 @@ import ReportsPage from './pages/reports/ReportsPage';
 import NotificationsPage from './pages/notifications/NotificationsPage';
 import BackupPage from './pages/backup/BackupPage';
 import SettingsPage from './pages/settings/SettingsPage';
+import TimetablePage from './pages/academic/TimetablePage';
+import PayrollExpensesPage from './pages/finance/PayrollExpensesPage';
+import PromotionsPage from './pages/students/PromotionsPage';
 
 // Creator Pages
 import CreatorDashboardPage from './pages/creator/CreatorDashboardPage';
@@ -90,6 +93,7 @@ export default function App() {
                     <Route path="/students/add" element={<StudentFormPage />} />
                     <Route path="/students/:id" element={<StudentProfilePage />} />
                     <Route path="/students/:id/edit" element={<StudentFormPage />} />
+                    <Route path="/promotions" element={<PromotionsPage />} />
                   </Route>
 
                   <Route element={<ProtectedRoute featureId="admissions" />}>
@@ -99,6 +103,7 @@ export default function App() {
 
                   <Route element={<ProtectedRoute featureId="classes" />}>
                     <Route path="/classes" element={<ClassesPage />} />
+                    <Route path="/timetable" element={<TimetablePage />} />
                   </Route>
 
                   <Route element={<ProtectedRoute featureId="teachers" />}>
@@ -114,6 +119,7 @@ export default function App() {
 
                   <Route element={<ProtectedRoute featureId="fees" />}>
                     <Route path="/fees" element={<FeesPage />} />
+                    <Route path="/payroll" element={<PayrollExpensesPage />} />
                   </Route>
 
                   <Route element={<ProtectedRoute featureId="payments" />}>

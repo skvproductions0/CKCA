@@ -388,12 +388,15 @@ declare global {
         create: (data: unknown) => Promise<ApiResponse>;
         update: (id: string, data: unknown) => Promise<ApiResponse>;
         delete: (id: string) => Promise<ApiResponse>;
+        saveSchedule: (examId: string, schedule: unknown) => Promise<ApiResponse>;
+        getAdmitCards: (examId: string, sectionId?: string) => Promise<ApiResponse>;
       };
       results: {
         getEntry: (examId: string, subjectId: string, sectionId?: string) => Promise<ApiResponse>;
         save: (data: unknown) => Promise<ApiResponse>;
         getStudent: (studentId: string, examId?: string) => Promise<ApiResponse>;
         getRankings: (examId: string, sectionId?: string) => Promise<ApiResponse>;
+        getSheet: (examId: string, sectionId?: string) => Promise<ApiResponse>;
       };
       grading: {
         list: () => Promise<ApiResponse>;
@@ -483,6 +486,25 @@ declare global {
         getUploadsPath: () => Promise<ApiResponse<string>>;
         open: (filePath: string) => Promise<ApiResponse<string>>;
         readDataUrl: (filePath: string) => Promise<ApiResponse<string>>;
+      };
+      timetable: {
+        list: (filters?: { classId?: string; sectionId?: string; teacherId?: string }) => Promise<ApiResponse>;
+        save: (data: unknown) => Promise<ApiResponse>;
+        delete: (id: string) => Promise<ApiResponse>;
+      };
+      payroll: {
+        summary: (month: number, year: number) => Promise<ApiResponse>;
+        pay: (data: unknown) => Promise<ApiResponse>;
+        cancel: (id: string) => Promise<ApiResponse>;
+      };
+      expenses: {
+        list: (filters?: { category?: string; startDate?: string; endDate?: string; search?: string }) => Promise<ApiResponse>;
+        create: (data: unknown) => Promise<ApiResponse>;
+        delete: (id: string) => Promise<ApiResponse>;
+      };
+      promotions: {
+        preview: (sourceYearId: string, sourceClassId: string, sectionId?: string) => Promise<ApiResponse>;
+        execute: (data: unknown) => Promise<ApiResponse>;
       };
     };
   }

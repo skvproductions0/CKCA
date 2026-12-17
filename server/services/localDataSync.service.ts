@@ -486,11 +486,11 @@ async function syncSchoolScope(
   const assetsDir = path.join(settingsDir, 'assets');
   const copiedAssets = schoolRecord
     ? {
-        logo: copyLocalAttachment(schoolRecord.logoPath, assetsDir, 'school_logo'),
-        favicon: copyLocalAttachment(schoolRecord.faviconPath, assetsDir, 'school_favicon'),
-        signature: copyLocalAttachment(schoolRecord.signaturePath, assetsDir, 'principal_signature'),
-        stamp: copyLocalAttachment(schoolRecord.stampPath, assetsDir, 'school_stamp'),
-      }
+      logo: copyLocalAttachment(schoolRecord.logoPath, assetsDir, 'school_logo'),
+      favicon: copyLocalAttachment(schoolRecord.faviconPath, assetsDir, 'school_favicon'),
+      signature: copyLocalAttachment(schoolRecord.signaturePath, assetsDir, 'principal_signature'),
+      stamp: copyLocalAttachment(schoolRecord.stampPath, assetsDir, 'school_stamp'),
+    }
     : null;
 
   writeJsonFile(path.join(settingsDir, 'school.json'), {
@@ -1269,26 +1269,26 @@ async function runSyncInternal(): Promise<LocalDataSyncResult> {
     'Folder Structure:',
     schools.length <= 1
       ? [
-          '  - students/          -> Class -> Section -> Student JSON profiles (<ClassName>/<SectionName>/<StudentName>__<ID>/student.json + _section_students.json + _class_students.json + _all_students.json)',
-          '  - teachers/          -> Teacher JSON profiles, assignments & documents',
-          '  - classes/           -> Class JSON details, sections, subjects & rosters',
-          '  - subjects/          -> Subjects list JSON',
-          '  - admissions/        -> Admission records grouped by status',
-          '  - fees/              -> Categories, structures, student ledgers & monthly payments JSON',
-          '  - attendance/        -> Monthly & daily attendance JSON records',
-          '  - exams-and-results/ -> Exams & marks/results JSON per exam',
-          '  - academic-years/    -> Academic sessions JSON',
-          '  - grading-rules/     -> Grading scale JSON',
-          '  - settings/          -> School profile, settings, features & counters JSON',
-          '  - users/             -> Staff account metadata JSON',
-          '  - notifications/     -> Notifications JSON',
-          '  - audit-logs/        -> Monthly & latest audit logs JSON',
-          '  - _global/           -> Global schools list, system config & sync manifest JSON',
-        ].join('\n')
+        '  - students/          -> Class -> Section -> Student JSON profiles (<ClassName>/<SectionName>/<StudentName>__<ID>/student.json + _section_students.json + _class_students.json + _all_students.json)',
+        '  - teachers/          -> Teacher JSON profiles, assignments & documents',
+        '  - classes/           -> Class JSON details, sections, subjects & rosters',
+        '  - subjects/          -> Subjects list JSON',
+        '  - admissions/        -> Admission records grouped by status',
+        '  - fees/              -> Categories, structures, student ledgers & monthly payments JSON',
+        '  - attendance/        -> Monthly & daily attendance JSON records',
+        '  - exams-and-results/ -> Exams & marks/results JSON per exam',
+        '  - academic-years/    -> Academic sessions JSON',
+        '  - grading-rules/     -> Grading scale JSON',
+        '  - settings/          -> School profile, settings, features & counters JSON',
+        '  - users/             -> Staff account metadata JSON',
+        '  - notifications/     -> Notifications JSON',
+        '  - audit-logs/        -> Monthly & latest audit logs JSON',
+        '  - _global/           -> Global schools list, system config & sync manifest JSON',
+      ].join('\n')
       : [
-          '  - schools/<SchoolName>__<Code>/ -> Complete JSON data folders per school',
-          '  - _global/                      -> Global schools list, system config & sync manifest JSON',
-        ].join('\n'),
+        '  - schools/<SchoolName>__<Code>/ -> Complete JSON data folders per school',
+        '  - _global/                      -> Global schools list, system config & sync manifest JSON',
+      ].join('\n'),
     '',
     `Summary: ${totals.studentsCount} active students | ${totals.teachersCount} active teachers | ${totals.classesCount} active classes | ${totals.admissionsCount} admissions | ${totals.paymentsCount} payments | ${totals.attendanceCount} attendance records | ${totals.examsCount} exams | ${totals.resultsCount} results`,
     '',
@@ -1347,6 +1347,9 @@ export interface JsonBackupPayload {
     auditLogs: unknown[];
     receiptCounters: unknown[];
     admissionCounters: unknown[];
+    timetableSlots?: unknown[];
+    salaryPayments?: unknown[];
+    expenses?: unknown[];
   };
 }
 
@@ -1529,6 +1532,9 @@ export async function exportFullJsonSnapshot(filePath: string): Promise<string> 
     auditLogs,
     receiptCounters,
     admissionCounters,
+    timetableSlots,
+    salaryPayments,
+    expenses,
   ] = await Promise.all([
     db.systemConfig.findMany(),
     db.school.findMany(),
@@ -1557,6 +1563,9 @@ export async function exportFullJsonSnapshot(filePath: string): Promise<string> 
     db.auditLog.findMany(),
     db.receiptCounter.findMany(),
     db.admissionCounter.findMany(),
+    db.timetableSlot.findMany(),
+    db.salaryPayment.findMany(),
+    db.expense.findMany(),
   ]);
 
   const attachments = collectJsonBackupAttachments({
@@ -1601,6 +1610,9 @@ export async function exportFullJsonSnapshot(filePath: string): Promise<string> 
       auditLogs,
       receiptCounters,
       admissionCounters,
+      timetableSlots,
+      salaryPayments,
+      expenses,
     },
   };
 
@@ -1674,6 +1686,9 @@ export async function restoreFullJsonSnapshot(backupPath: string): Promise<void>
   await db.$transaction(
     async (tx) => {
       // Delete in reverse foreign-key order
+      await tx.timetableSlot.deleteMany();
+      await tx.salaryPayment.deleteMany();
+      await tx.expense.deleteMany();
       await tx.admissionCounter.deleteMany();
       await tx.receiptCounter.deleteMany();
       await tx.auditLog.deleteMany();
@@ -1730,6 +1745,15 @@ export async function restoreFullJsonSnapshot(backupPath: string): Promise<void>
       await insertInChunks(t.auditLogs as any[], (data) => tx.auditLog.createMany({ data }));
       await insertInChunks(t.receiptCounters as any[], (data) => tx.receiptCounter.createMany({ data }));
       await insertInChunks(t.admissionCounters as any[], (data) => tx.admissionCounter.createMany({ data }));
+      if (Array.isArray(t.timetableSlots)) {
+        await insertInChunks(t.timetableSlots as any[], (data) => tx.timetableSlot.createMany({ data }));
+      }
+      if (Array.isArray(t.salaryPayments)) {
+        await insertInChunks(t.salaryPayments as any[], (data) => tx.salaryPayment.createMany({ data }));
+      }
+      if (Array.isArray(t.expenses)) {
+        await insertInChunks(t.expenses as any[], (data) => tx.expense.createMany({ data }));
+      }
     },
     { maxWait: 10000, timeout: 60000 }
   );

@@ -66,6 +66,9 @@ model School {
   auditLogs          AuditLog[]
   receiptCounters    ReceiptCounter[]
   admissionCounters  AdmissionCounter[]
+  timetableSlots     TimetableSlot[]
+  salaryPayments     SalaryPayment[]
+  expenses           Expense[]
 }
 
 // ==================== AUTH & USERS ====================
@@ -91,8 +94,10 @@ model User {
   auditLogs     AuditLog[]
   feePayments   FeePayment[]
   sessions      Session[]
-  teacher       Teacher?
-  notifications Notification[]
+  teacher        Teacher?
+  notifications  Notification[]
+  salaryPayments SalaryPayment[]
+  expenses       Expense[]
 
   @@index([schoolId])
 }
@@ -220,8 +225,9 @@ model Class {
   sections      Section[]
   students      Student[]
   subjects      Subject[]
-  feeStructures FeeStructure[]
-  exams         Exam[]
+  feeStructures  FeeStructure[]
+  exams          Exam[]
+  timetableSlots TimetableSlot[]
 
   @@unique([schoolId, name])
   @@index([schoolId])
@@ -242,8 +248,9 @@ model Section {
   class        Class        @relation(fields: [classId], references: [id])
   classTeacher Teacher?     @relation(fields: [classTeacherId], references: [id])
   students     Student[]
-  attendances  Attendance[]
-  exams        Exam[]
+  attendances    Attendance[]
+  exams          Exam[]
+  timetableSlots TimetableSlot[]
 
   @@unique([classId, name])
   @@index([classId])
@@ -287,9 +294,11 @@ model Teacher {
 
   school    School?    @relation(fields: [schoolId], references: [id])
   user      User?      @relation(fields: [userId], references: [id])
-  sections  Section[]
-  subjects  Subject[]
-  documents Document[]
+  sections       Section[]
+  subjects       Subject[]
+  documents      Document[]
+  timetableSlots TimetableSlot[]
+  salaryPayments SalaryPayment[]
 
   @@unique([schoolId, employeeId])
   @@index([name])
@@ -442,9 +451,10 @@ model Subject {
   deletedAt    DateTime?
 
   school  School?  @relation(fields: [schoolId], references: [id])
-  class   Class    @relation(fields: [classId], references: [id])
-  teacher Teacher? @relation(fields: [teacherId], references: [id])
-  results Result[]
+  class          Class           @relation(fields: [classId], references: [id])
+  teacher        Teacher?        @relation(fields: [teacherId], references: [id])
+  results        Result[]
+  timetableSlots TimetableSlot[]
 
   @@unique([classId, code])
   @@index([classId])
@@ -583,6 +593,7 @@ model Exam {
   sectionId      String?
   startDate      DateTime
   endDate        DateTime
+  scheduleJson   String?
   isActive       Boolean  @default(true)
   isDemo         Boolean  @default(false)
   createdAt      DateTime @default(now())
@@ -743,5 +754,83 @@ model SystemConfig {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+// ==================== TIMETABLE ====================
+
+model TimetableSlot {
+  id        String   @id @default(uuid())
+  schoolId  String?
+  classId   String
+  sectionId String
+  dayOfWeek Int
+  periodNo  Int
+  startTime String
+  endTime   String
+  subjectId String?
+  teacherId String?
+  roomNo    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school  School?  @relation(fields: [schoolId], references: [id])
+  class   Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  section Section  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  subject Subject? @relation(fields: [subjectId], references: [id])
+  teacher Teacher? @relation(fields: [teacherId], references: [id])
+
+  @@unique([sectionId, dayOfWeek, periodNo])
+  @@index([schoolId])
+  @@index([teacherId, dayOfWeek, periodNo])
+}
+
+// ==================== STAFF PAYROLL & EXPENSES ====================
+
+model SalaryPayment {
+  id            String   @id @default(uuid())
+  schoolId      String?
+  teacherId     String
+  month         Int
+  year          Int
+  basePaise     Int
+  bonusPaise    Int      @default(0)
+  deductPaise   Int      @default(0)
+  netPaise      Int
+  paymentDate   DateTime @default(now())
+  paymentMethod String   @default("BANK_TRANSFER")
+  referenceNo   String?
+  remarks       String?
+  status        String   @default("PAID")
+  paidById      String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  school  School? @relation(fields: [schoolId], references: [id])
+  teacher Teacher @relation(fields: [teacherId], references: [id])
+  paidBy  User?   @relation(fields: [paidById], references: [id])
+
+  @@unique([teacherId, month, year])
+  @@index([schoolId, year, month])
+}
+
+model Expense {
+  id            String   @id @default(uuid())
+  schoolId      String?
+  title         String
+  category      String
+  amountPaise   Int
+  expenseDate   DateTime @default(now())
+  paymentMethod String   @default("CASH")
+  voucherNumber String?
+  paidTo        String?
+  remarks       String?
+  recordedById  String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  school     School? @relation(fields: [schoolId], references: [id])
+  recordedBy User?   @relation(fields: [recordedById], references: [id])
+
+  @@index([schoolId, expenseDate])
 }
 

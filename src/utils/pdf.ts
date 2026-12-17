@@ -510,99 +510,767 @@ export async function printReceiptHTML(
   }, 150);
 }
 
+function printHiddenHtmlFrame(frameId: string, html: string) {
+  const existing = document.getElementById(frameId);
+  if (existing) existing.remove();
+
+  const iframe = document.createElement('iframe');
+  iframe.id = frameId;
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentWindow?.document;
+  if (!doc) return;
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  setTimeout(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+  }, 180);
+}
+
+export interface ReportCardEntry {
+  student: Record<string, unknown>;
+  results: Record<string, unknown>[];
+  summary: Record<string, unknown>;
+  attendance: Record<string, number>;
+  examName?: string;
+  sessionName?: string;
+}
+
+export async function generateReportCardsPDF(
+  entries: ReportCardEntry[],
+  settings: Record<string, string | boolean | null> | null,
+  customFilename?: string,
+) {
+  if (entries.length === 0) return;
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const signatureDataUrl = await loadImageDataUrl(settings?.signaturePath as string | undefined);
+
+  const photoCache = new Map<string, string | null>();
+  await Promise.all(
+    entries.map(async (entry) => {
+      const p = entry.student.photoPath as string | undefined;
+      if (p && !photoCache.has(p)) {
+        photoCache.set(p, await loadImageDataUrl(p));
+      }
+    })
+  );
+
+  const crimson: [number, number, number] = [185, 28, 28];
+  const green: [number, number, number] = [21, 128, 61];
+  const pinkFill: [number, number, number] = [252, 231, 231];
+  const darkInk: [number, number, number] = [24, 24, 36];
+  const mutedInk: [number, number, number] = [75, 85, 99];
+
+  entries.forEach((entry, idx) => {
+    if (idx > 0) doc.addPage('a4', 'portrait');
+
+    const { student, results, summary, attendance } = entry;
+    const cls = student.class as { name?: string } | undefined;
+    const sec = student.section as { name?: string } | undefined;
+    const firstExam = (results[0]?.exam as { name?: string } | undefined)?.name;
+    const examTitle = entry.examName || firstExam || 'ANNUAL EXAMINATION';
+    const sessionLabel =
+      entry.sessionName ||
+      ((student.academicYear as { name?: string } | undefined)?.name) ||
+      '';
+    const stuPhoto = student.photoPath ? photoCache.get(student.photoPath as string) : null;
+
+    // Outer frame
+    doc.setDrawColor(crimson[0], crimson[1], crimson[2]);
+    doc.setLineWidth(0.6);
+    doc.rect(10, 10, 190, 277);
+    doc.setLineWidth(0.2);
+    doc.rect(11.5, 11.5, 187, 274);
+
+    if (logoDataUrl) {
+      try {
+        doc.addImage(logoDataUrl, getImageFormatFromDataUrl(logoDataUrl), 15, 14, 20, 20);
+      } catch { /* ignore */ }
+    }
+
+    const headerCenterX = logoDataUrl ? 113 : 105;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(17);
+    doc.setTextColor(crimson[0], crimson[1], crimson[2]);
+    doc.text(branding.schoolName, headerCenterX, 19.5, { align: 'center' });
+
+    doc.setFontSize(9.5);
+    doc.setTextColor(green[0], green[1], green[2]);
+    doc.text(branding.locationLine, headerCenterX, 24.5, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(mutedInk[0], mutedInk[1], mutedInk[2]);
+    doc.text(branding.addressLine, headerCenterX, 28.8, { align: 'center' });
+    const phoneDisplay = branding.phone || '-';
+    doc.text(`UDISE Code: ${branding.udiseCode}   |   Mob: ${phoneDisplay}`, headerCenterX, 32.8, { align: 'center' });
+
+    // Ribbon
+    doc.setFillColor(crimson[0], crimson[1], crimson[2]);
+    doc.rect(11.5, 37, 187, 8, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(255, 255, 255);
+    const ribbonTitle = sessionLabel
+      ? `PROGRESS REPORT CARD - ${examTitle.toUpperCase()} (${sessionLabel})`
+      : `PROGRESS REPORT CARD - ${examTitle.toUpperCase()}`;
+    doc.text(ribbonTitle, 105, 42.3, { align: 'center' });
+
+    // Student Profile Card + Photo
+    const boxY = 48;
+    const boxW = stuPhoto ? 156 : 179;
+    doc.setFillColor(248, 249, 252);
+    doc.setDrawColor(215, 219, 230);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(14, boxY, boxW, 29, 2, 2, 'FD');
+
+    if (stuPhoto) {
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(crimson[0], crimson[1], crimson[2]);
+      doc.rect(173, boxY, 23, 29, 'FD');
+      try {
+        doc.addImage(stuPhoto, getImageFormatFromDataUrl(stuPhoto), 173.8, boxY + 0.8, 21.4, 27.4);
+      } catch { /* ignore */ }
+    }
+
+    const clsText = cls?.name ? `Class ${cls.name.replace(/^(class\s+)+/i, '')}` : '-';
+    const classSection = sec?.name ? `${clsText} - Sec ${sec.name}` : clsText;
+    const dobText = student.dateOfBirth ? formatDate(student.dateOfBirth as string) : '-';
+
+    const drawMeta = (label: string, value: string, lx: number, ly: number, maxW = 55) => {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(mutedInk[0], mutedInk[1], mutedInk[2]);
+      doc.text(label, lx, ly);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(darkInk[0], darkInk[1], darkInk[2]);
+      doc.text(value || '-', lx + doc.getTextWidth(label) + 2, ly, { maxWidth: maxW });
+    };
+
+    drawMeta('Student Name:', String(student.name || '-'), 17, boxY + 7, 68);
+    drawMeta('Admission No.:', String(student.admissionNumber || '-'), 102, boxY + 7, 45);
+    drawMeta("Father's Name:", String(student.fatherName || '-'), 17, boxY + 14.5, 68);
+    drawMeta('Roll No.:', String(student.rollNumber || '-'), 102, boxY + 14.5, 45);
+    drawMeta('Class / Section:', classSection, 17, boxY + 22, 68);
+    drawMeta('Date of Birth:', dobText, 102, boxY + 22, 45);
+
+    // Subject Marks Table
+    const tableData = results.map((r, rIdx) => {
+      const subject = r.subject as { name?: string; passingMarks?: number } | undefined;
+      const maxM = Number(r.maxMarks || 100);
+      const passM = Number(subject?.passingMarks ?? 33);
+      const obtM = Number(r.marksObtained || 0);
+      const pct = maxM > 0 ? Math.round((obtM / maxM) * 10000) / 100 : 0;
+      const status = obtM >= passM ? 'PASS' : 'FAIL';
+      return [
+        String(rIdx + 1),
+        subject?.name || '-',
+        String(maxM),
+        String(passM),
+        String(obtM),
+        `${pct}%`,
+        String(r.grade || '-'),
+        status,
+      ];
+    });
+
+    (doc as unknown as { autoTable: (opts: Record<string, unknown>) => void }).autoTable({
+      startY: boxY + 34,
+      margin: { left: 14, right: 14 },
+      head: [['#', 'Subject', 'Max Marks', 'Pass Marks', 'Obtained', '%', 'Grade', 'Status']],
+      body: tableData.length > 0 ? tableData : [['-', 'No subject marks recorded for this exam', '-', '-', '-', '-', '-', '-']],
+      theme: 'grid',
+      headStyles: {
+        fillColor: pinkFill,
+        textColor: darkInk,
+        fontStyle: 'bold',
+        lineColor: [60, 65, 75],
+        lineWidth: 0.25,
+        halign: 'center',
+      },
+      styles: {
+        font: 'helvetica',
+        fontSize: 9,
+        cellPadding: 3,
+        textColor: darkInk,
+        lineColor: [180, 185, 195],
+        lineWidth: 0.2,
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 10 },
+        1: { halign: 'left', fontStyle: 'bold' },
+        2: { halign: 'center', cellWidth: 21 },
+        3: { halign: 'center', cellWidth: 21 },
+        4: { halign: 'center', cellWidth: 22, fontStyle: 'bold' },
+        5: { halign: 'center', cellWidth: 18 },
+        6: { halign: 'center', cellWidth: 16, fontStyle: 'bold' },
+        7: { halign: 'center', cellWidth: 20, fontStyle: 'bold' },
+      },
+      didParseCell: (data: { section: string; column: { index: number }; cell: { raw: unknown; styles: Record<string, unknown> } }) => {
+        if (data.section === 'body' && data.column.index === 7) {
+          if (data.cell.raw === 'FAIL') {
+            data.cell.styles.textColor = [185, 28, 28];
+          } else if (data.cell.raw === 'PASS') {
+            data.cell.styles.textColor = [21, 128, 61];
+          }
+        }
+      },
+    });
+
+    let curY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
+    if (curY > 220) curY = 220;
+
+    // Summary KPI Boxes
+    const resultLabel = String(summary.result || 'PENDING').toUpperCase();
+    const rankText = summary.rank ? `#${summary.rank}` : '-';
+    const attText = attendance?.workingDays
+      ? `${attendance.present || 0}/${attendance.workingDays} (${attendance.percentage || 0}%)`
+      : '-';
+
+    const cards = [
+      { label: 'TOTAL MARKS', value: `${summary.totalObtained ?? 0} / ${summary.totalMax ?? 0}` },
+      { label: 'PERCENTAGE', value: `${summary.percentage ?? 0}%` },
+      { label: 'GRADE', value: String(summary.grade || '-') },
+      { label: 'CLASS RANK', value: rankText },
+      { label: 'FINAL RESULT', value: resultLabel, isResult: true },
+    ];
+    const cardW = 34.4;
+    const gap = 1.75;
+    cards.forEach((c, cIdx) => {
+      const cx = 14 + cIdx * (cardW + gap);
+      doc.setFillColor(248, 249, 252);
+      doc.setDrawColor(215, 219, 230);
+      doc.roundedRect(cx, curY, cardW, 17, 1.5, 1.5, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(mutedInk[0], mutedInk[1], mutedInk[2]);
+      doc.text(c.label, cx + cardW / 2, curY + 5.2, { align: 'center' });
+      doc.setFontSize(10.5);
+      if (c.isResult) {
+        doc.setTextColor(
+          resultLabel === 'PASS' ? green[0] : resultLabel === 'FAIL' ? crimson[0] : darkInk[0],
+          resultLabel === 'PASS' ? green[1] : resultLabel === 'FAIL' ? crimson[1] : darkInk[1],
+          resultLabel === 'PASS' ? green[2] : resultLabel === 'FAIL' ? crimson[2] : darkInk[2],
+        );
+      } else {
+        doc.setTextColor(darkInk[0], darkInk[1], darkInk[2]);
+      }
+      doc.text(c.value, cx + cardW / 2, curY + 12.8, { align: 'center' });
+    });
+
+    curY += 24;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(darkInk[0], darkInk[1], darkInk[2]);
+    doc.text(`Attendance Record:  ${attText}`, 14, curY);
+    doc.text(
+      `Remarks:  ${resultLabel === 'PASS' ? 'Congratulations! Passed with satisfactory performance.' : resultLabel === 'FAIL' ? 'Needs improvement in failed subject(s).' : 'Evaluation in progress.'}`,
+      14,
+      curY + 6.5,
+    );
+
+    // Signatures at bottom
+    const sigY = 264;
+    doc.setDrawColor(75, 85, 99);
+    doc.setLineWidth(0.25);
+    doc.line(15, sigY - 4, 60, sigY - 4);
+    doc.line(82, sigY - 4, 128, sigY - 4);
+    doc.line(148, sigY - 4, 195, sigY - 4);
+
+    if (signatureDataUrl) {
+      try {
+        doc.addImage(signatureDataUrl, getImageFormatFromDataUrl(signatureDataUrl), 159, sigY - 12.5, 25, 7.5);
+      } catch { /* ignore */ }
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(darkInk[0], darkInk[1], darkInk[2]);
+    doc.text('Parent / Guardian Sign', 37.5, sigY, { align: 'center' });
+    doc.text('Class Teacher Sign', 105, sigY, { align: 'center' });
+    doc.text(`${settings?.principalName || 'Principal'} & Stamp`, 171.5, sigY, { align: 'center' });
+
+    const footerText =
+      (settings?.reportCardFooter as string) ||
+      (settings?.reportFooter as string) ||
+      'Computer generated progress report card.';
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(7.5);
+    doc.setTextColor(mutedInk[0], mutedInk[1], mutedInk[2]);
+    doc.text(footerText, 105, 278, { align: 'center' });
+  });
+
+  const defaultName =
+    entries.length === 1
+      ? `report-card-${entries[0].student.admissionNumber || entries[0].student.name || 'student'}.pdf`
+      : `class-report-cards-${new Date().toISOString().split('T')[0]}.pdf`;
+  doc.save(customFilename || defaultName);
+}
+
 export async function generateReportCardPDF(
   student: Record<string, unknown>,
   results: Record<string, unknown>[],
   summary: Record<string, unknown>,
   attendance: Record<string, number>,
   settings: Record<string, string | boolean | null> | null,
+  options?: { examName?: string; sessionName?: string },
 ) {
-  const doc = new jsPDF();
-  const schoolName = (settings?.schoolName as string) || "CK CAREER ACADEMY";
-  const cls = student.class as { name: string } | undefined;
-  const sec = student.section as { name: string } | undefined;
-  const primaryRgb = hexToRgb(settings?.primaryColor as string);
+  await generateReportCardsPDF(
+    [
+      {
+        student,
+        results,
+        summary,
+        attendance,
+        examName: options?.examName,
+        sessionName: options?.sessionName,
+      },
+    ],
+    settings,
+    `report-card-${student.admissionNumber || 'student'}.pdf`,
+  );
+}
 
-  doc.setFontSize(16);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-  doc.text(schoolName.toUpperCase(), 105, 15, { align: "center" });
+export async function printReportCardsHTML(
+  entries: ReportCardEntry[],
+  settings: Record<string, string | boolean | null> | null,
+) {
+  if (entries.length === 0) return;
 
-  let curY = 21;
-  doc.setFontSize(9);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(80, 80, 80);
-  if (settings?.reportHeader) {
-    doc.text(settings.reportHeader as string, 105, curY, { align: "center" });
-    curY += 5;
-  }
-  if (settings?.address) {
-    doc.text(settings.address as string, 105, curY, { align: "center" });
-    curY += 5;
-  }
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const signatureDataUrl = await loadImageDataUrl(settings?.signaturePath as string | undefined);
 
-  doc.setTextColor(20, 20, 20);
-  doc.setFontSize(12);
-  doc.setFont("helvetica", "bold");
-  doc.text("REPORT CARD", 105, curY + 4, { align: "center" });
-
-  doc.setFontSize(10);
-  doc.setFont("helvetica", "normal");
-  let y = curY + 14;
-  doc.text(`Name: ${student.name}`, 20, y);
-  doc.text(`Admission No: ${student.admissionNumber}`, 120, y);
-  y += 7;
-  doc.text(`Class: ${cls?.name}-${sec?.name}`, 20, y);
-  doc.text(`Roll No: ${student.rollNumber}`, 120, y);
-
-  const tableData = results.map((r) => {
-    const subject = r.subject as { name: string };
-    return [
-      subject?.name || "",
-      String(r.maxMarks),
-      String(r.marksObtained),
-      r.grade as string,
-    ];
-  });
-
-  (
-    doc as unknown as { autoTable: (opts: Record<string, unknown>) => void }
-  ).autoTable({
-    startY: y + 10,
-    head: [["Subject", "Max Marks", "Obtained", "Grade"]],
-    body: tableData,
-    theme: "grid",
-    headStyles: { fillColor: primaryRgb },
-  });
-
-  y =
-    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable
-      .finalY + 10;
-  doc.text(`Total: ${summary.totalObtained}/${summary.totalMax}`, 20, y);
-  doc.text(`Percentage: ${summary.percentage}%`, 20, y + 7);
-  doc.text(`Grade: ${summary.grade}`, 20, y + 14);
-  doc.text(`Result: ${summary.result}`, 20, y + 21);
-
-  y += 25;
-  doc.text(
-    `Attendance: ${attendance.present}/${attendance.workingDays} (${attendance.percentage}%)`,
-    20,
-    y,
+  const photoCache = new Map<string, string | null>();
+  await Promise.all(
+    entries.map(async (entry) => {
+      const p = entry.student.photoPath as string | undefined;
+      if (p && !photoCache.has(p)) {
+        photoCache.set(p, await loadImageDataUrl(p));
+      }
+    })
   );
 
-  y += 15;
-  doc.setFontSize(9);
-  doc.text(`Principal: ${settings?.principalName || 'Principal'}`, 20, y);
-  doc.text("Class Teacher Signature", 140, y);
+  const cardsHtml = entries
+    .map((entry) => {
+      const { student, results, summary, attendance } = entry;
+      const cls = student.class as { name?: string } | undefined;
+      const sec = student.section as { name?: string } | undefined;
+      const firstExam = (results[0]?.exam as { name?: string } | undefined)?.name;
+      const examTitle = entry.examName || firstExam || 'ANNUAL EXAMINATION';
+      const sessionLabel =
+        entry.sessionName ||
+        ((student.academicYear as { name?: string } | undefined)?.name) ||
+        '';
+      const stuPhoto = student.photoPath ? photoCache.get(student.photoPath as string) : null;
+      const clsText = cls?.name ? `Class ${cls.name.replace(/^(class\s+)+/i, '')}` : '-';
+      const classSection = sec?.name ? `${clsText} - Sec ${sec.name}` : clsText;
+      const dobText = student.dateOfBirth ? formatDate(student.dateOfBirth as string) : '-';
+      const resultLabel = String(summary.result || 'PENDING').toUpperCase();
+      const attText = attendance?.workingDays
+        ? `${attendance.present || 0}/${attendance.workingDays} (${attendance.percentage || 0}%)`
+        : '-';
+      const footerText =
+        (settings?.reportCardFooter as string) ||
+        (settings?.reportFooter as string) ||
+        'Computer generated progress report card.';
 
-  const footerText = (settings?.reportFooter as string) || (settings?.reportCardFooter as string);
-  if (footerText) {
-    doc.setFontSize(8);
-    doc.setTextColor(120, 120, 120);
-    doc.text(footerText, 105, 280, { align: "center" });
+      const rowsHtml =
+        results.length > 0
+          ? results
+              .map((r, rIdx) => {
+                const subject = r.subject as { name?: string; passingMarks?: number } | undefined;
+                const maxM = Number(r.maxMarks || 100);
+                const passM = Number(subject?.passingMarks ?? 33);
+                const obtM = Number(r.marksObtained || 0);
+                const pct = maxM > 0 ? Math.round((obtM / maxM) * 10000) / 100 : 0;
+                const passed = obtM >= passM;
+                return `
+                  <tr>
+                    <td class="c">${rIdx + 1}</td>
+                    <td class="l"><strong>${escapeHtml(subject?.name || '-')}</strong></td>
+                    <td class="c">${maxM}</td>
+                    <td class="c">${passM}</td>
+                    <td class="c"><strong>${obtM}</strong></td>
+                    <td class="c">${pct}%</td>
+                    <td class="c"><strong>${escapeHtml(String(r.grade || '-'))}</strong></td>
+                    <td class="c ${passed ? 'pass' : 'fail'}">${passed ? 'PASS' : 'FAIL'}</td>
+                  </tr>`;
+              })
+              .join('')
+          : `<tr><td colspan="8" class="c muted">No subject marks recorded for this exam</td></tr>`;
+
+      return `
+        <div class="rc-page">
+          <div class="rc-inner">
+            <div class="hdr">
+              ${logoDataUrl ? `<img class="logo" src="${logoDataUrl}" />` : ''}
+              <div class="hdr-text">
+                <h1>${escapeHtml(branding.schoolName)}</h1>
+                <div class="loc">${escapeHtml(branding.locationLine)}</div>
+                <div class="addr">${escapeHtml(branding.addressLine)}</div>
+                <div class="addr">UDISE Code: ${escapeHtml(branding.udiseCode)} &nbsp;|&nbsp; Mob: ${escapeHtml(branding.phone || '-')}</div>
+              </div>
+            </div>
+            <div class="ribbon">
+              PROGRESS REPORT CARD - ${escapeHtml(examTitle.toUpperCase())}${sessionLabel ? ` (${escapeHtml(sessionLabel)})` : ''}
+            </div>
+            <div class="meta-wrap">
+              <div class="meta-grid">
+                <div><span>Student Name:</span><strong>${escapeHtml(String(student.name || '-'))}</strong></div>
+                <div><span>Admission No.:</span><strong>${escapeHtml(String(student.admissionNumber || '-'))}</strong></div>
+                <div><span>Father's Name:</span><strong>${escapeHtml(String(student.fatherName || '-'))}</strong></div>
+                <div><span>Roll No.:</span><strong>${escapeHtml(String(student.rollNumber || '-'))}</strong></div>
+                <div><span>Class / Section:</span><strong>${escapeHtml(classSection)}</strong></div>
+                <div><span>Date of Birth:</span><strong>${escapeHtml(dobText)}</strong></div>
+              </div>
+              ${stuPhoto ? `<div class="stu-photo"><img src="${stuPhoto}" /></div>` : ''}
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:34px;">#</th>
+                  <th class="l">Subject</th>
+                  <th style="width:72px;">Max Marks</th>
+                  <th style="width:72px;">Pass Marks</th>
+                  <th style="width:76px;">Obtained</th>
+                  <th style="width:58px;">%</th>
+                  <th style="width:56px;">Grade</th>
+                  <th style="width:66px;">Status</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+            <div class="kpis">
+              <div class="kpi"><small>TOTAL MARKS</small><strong>${summary.totalObtained ?? 0} / ${summary.totalMax ?? 0}</strong></div>
+              <div class="kpi"><small>PERCENTAGE</small><strong>${summary.percentage ?? 0}%</strong></div>
+              <div class="kpi"><small>GRADE</small><strong>${escapeHtml(String(summary.grade || '-'))}</strong></div>
+              <div class="kpi"><small>CLASS RANK</small><strong>${summary.rank ? `#${summary.rank}` : '-'}</strong></div>
+              <div class="kpi"><small>FINAL RESULT</small><strong class="${resultLabel === 'PASS' ? 'pass' : resultLabel === 'FAIL' ? 'fail' : ''}">${escapeHtml(resultLabel)}</strong></div>
+            </div>
+            <div class="notes">
+              <div><strong>Attendance Record:</strong> ${escapeHtml(attText)}</div>
+              <div><strong>Remarks:</strong> ${escapeHtml(resultLabel === 'PASS' ? 'Congratulations! Passed with satisfactory performance.' : resultLabel === 'FAIL' ? 'Needs improvement in failed subject(s).' : 'Evaluation in progress.')}</div>
+            </div>
+            <div class="sigs">
+              <div>Parent / Guardian Sign</div>
+              <div>Class Teacher Sign</div>
+              <div style="position:relative;">
+                ${signatureDataUrl ? `<img class="sig-img" src="${signatureDataUrl}" />` : ''}
+                ${escapeHtml(String(settings?.principalName || 'Principal'))} &amp; Stamp
+              </div>
+            </div>
+            <div class="ftr">${escapeHtml(footerText)}</div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Report Cards</title>
+  <style>
+    @page { size: A4 portrait; margin: 8mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; color: #181824; }
+    .rc-page { border: 2px solid #b91c1c; padding: 3px; min-height: 277mm; display: flex; page-break-after: always; }
+    .rc-page:last-child { page-break-after: auto; }
+    .rc-inner { border: 1px solid #b91c1c; padding: 12px 14px; flex: 1; display: flex; flex-direction: column; }
+    .hdr { display: flex; align-items: center; gap: 12px; }
+    .logo { width: 64px; height: 64px; object-fit: contain; }
+    .hdr-text { flex: 1; text-align: center; }
+    .hdr-text h1 { margin: 0; color: #b91c1c; font-size: 21px; }
+    .hdr-text .loc { color: #15803d; font-size: 12px; font-weight: 700; margin: 2px 0; }
+    .hdr-text .addr { color: #4b5563; font-size: 10.5px; }
+    .ribbon { background: #b91c1c; color: #fff; text-align: center; font-weight: 700; font-size: 12.5px; padding: 5px; margin: 10px 0; letter-spacing: 0.4px; }
+    .meta-wrap { display: flex; gap: 10px; margin-bottom: 12px; }
+    .meta-grid { flex: 1; background: #f8f9fc; border: 1px solid #d7dbe6; border-radius: 6px; padding: 10px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; font-size: 11.5px; }
+    .meta-grid span { color: #4b5563; margin-right: 5px; }
+    .stu-photo { width: 72px; height: 88px; border: 1.5px solid #b91c1c; padding: 2px; background: #fff; }
+    .stu-photo img { width: 100%; height: 100%; object-fit: cover; }
+    table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    th, td { border: 1px solid #cbd5e1; padding: 7px 8px; }
+    th { background: #fce7e7; color: #181824; font-weight: 700; }
+    .c { text-align: center; }
+    .l { text-align: left; }
+    .pass { color: #15803d; font-weight: 700; }
+    .fail { color: #b91c1c; font-weight: 700; }
+    .muted { color: #6b7280; padding: 18px; }
+    .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 14px; }
+    .kpi { background: #f8f9fc; border: 1px solid #d7dbe6; border-radius: 6px; padding: 8px 6px; text-align: center; }
+    .kpi small { display: block; font-size: 9px; font-weight: 700; color: #6b7280; margin-bottom: 4px; }
+    .kpi strong { font-size: 13px; }
+    .notes { margin-top: 14px; font-size: 11.5px; line-height: 1.7; }
+    .sigs { margin-top: auto; padding-top: 44px; display: flex; justify-content: space-between; font-size: 11px; }
+    .sigs > div { border-top: 1px solid #4b5563; min-width: 155px; text-align: center; padding-top: 4px; }
+    .sig-img { position: absolute; left: 50%; transform: translateX(-50%); bottom: 20px; height: 26px; object-fit: contain; }
+    .ftr { text-align: center; font-style: italic; font-size: 9.5px; color: #6b7280; margin-top: 12px; }
+  </style>
+</head>
+<body>${cardsHtml}</body>
+</html>`;
+
+  printHiddenHtmlFrame('ckca-reportcard-print-frame', html);
+}
+
+export interface ClassResultSheetPDFData {
+  examName: string;
+  className: string;
+  sectionName?: string;
+  sessionName?: string;
+  subjects: Array<{ id: string; name: string; maxMarks: number; passingMarks: number }>;
+  rows: Array<{
+    rollNumber?: string | null;
+    admissionNumber?: string | null;
+    studentName: string;
+    totalObtained: number;
+    totalMax: number;
+    percentage: number;
+    grade: string;
+    rank?: number | null;
+    status: string;
+    subjectMarks: Record<string, { marksObtained: number | null; passed: boolean | null; entered: boolean }>;
+  }>;
+  summary: {
+    totalStudents: number;
+    evaluatedCount: number;
+    passCount: number;
+    failCount: number;
+    passPercentage: number;
+    averagePercentage: number;
+  };
+}
+
+export async function generateClassResultSheetPDF(
+  data: ClassResultSheetPDFData,
+  settings: Record<string, string | boolean | null> | null,
+) {
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const crimson: [number, number, number] = [185, 28, 28];
+  const green: [number, number, number] = [21, 128, 61];
+  const pinkFill: [number, number, number] = [252, 231, 231];
+
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, getImageFormatFromDataUrl(logoDataUrl), 12, 8, 16, 16);
+    } catch { /* ignore */ }
   }
 
-  doc.save(`report-card-${student.admissionNumber}.pdf`);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(crimson[0], crimson[1], crimson[2]);
+  doc.text(branding.schoolName, pageWidth / 2, 14, { align: 'center' });
+
+  doc.setFontSize(10.5);
+  doc.setTextColor(24, 24, 36);
+  doc.text(`CLASS RESULT SHEET (TABULATION REGISTER) — ${data.examName.toUpperCase()}`, pageWidth / 2, 20, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.8);
+  doc.setTextColor(80, 85, 98);
+  const subParts = [
+    `Class ${data.className.replace(/^(class\s+)+/i, '')}`,
+    data.sectionName ? `Section ${data.sectionName}` : 'All Sections',
+    data.sessionName ? `Session ${data.sessionName}` : '',
+    `Pass: ${data.summary.passCount}/${data.summary.evaluatedCount} (${data.summary.passPercentage}%)`,
+    `Avg: ${data.summary.averagePercentage}%`,
+  ].filter(Boolean);
+  doc.text(subParts.join('  |  '), pageWidth / 2, 25.5, { align: 'center' });
+
+  const subjectHeaders = data.subjects.map((s) => `${s.name}\n(/${s.maxMarks})`);
+  const head = [['Roll', 'Adm No', 'Student Name', ...subjectHeaders, 'Total', '%', 'Grade', 'Rank', 'Result']];
+
+  const body = data.rows.map((r) => [
+    r.rollNumber || '-',
+    r.admissionNumber || '-',
+    r.studentName,
+    ...data.subjects.map((s) => {
+      const m = r.subjectMarks[s.id];
+      if (!m || !m.entered || m.marksObtained === null) return '-';
+      return m.passed === false ? `${m.marksObtained}*` : String(m.marksObtained);
+    }),
+    r.totalMax > 0 ? `${r.totalObtained}/${r.totalMax}` : '-',
+    r.totalMax > 0 ? `${r.percentage}%` : '-',
+    r.grade || '-',
+    r.rank ? `#${r.rank}` : '-',
+    r.status,
+  ]);
+
+  const subjStartCol = 3;
+  const subjEndCol = 3 + data.subjects.length - 1;
+  const resultCol = subjEndCol + 5;
+
+  (doc as unknown as { autoTable: (opts: Record<string, unknown>) => void }).autoTable({
+    startY: 30,
+    margin: { left: 10, right: 10 },
+    head,
+    body,
+    theme: 'grid',
+    headStyles: {
+      fillColor: crimson,
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 7.5,
+      halign: 'center',
+      valign: 'middle',
+    },
+    alternateRowStyles: { fillColor: [250, 250, 253] },
+    styles: {
+      fontSize: 7.8,
+      cellPadding: 2,
+      textColor: [24, 24, 36],
+      halign: 'center',
+      valign: 'middle',
+    },
+    columnStyles: {
+      0: { cellWidth: 11 },
+      1: { cellWidth: 23 },
+      2: { halign: 'left', fontStyle: 'bold', cellWidth: 38 },
+    },
+    didParseCell: (cellData: { section: string; column: { index: number }; cell: { raw: unknown; styles: Record<string, unknown> } }) => {
+      if (cellData.section === 'body') {
+        const val = String(cellData.cell.raw || '');
+        if (cellData.column.index >= subjStartCol && cellData.column.index <= subjEndCol && val.endsWith('*')) {
+          cellData.cell.styles.textColor = crimson;
+          cellData.cell.styles.fontStyle = 'bold';
+          cellData.cell.styles.fillColor = pinkFill;
+        }
+        if (cellData.column.index === resultCol) {
+          if (val === 'PASS') {
+            cellData.cell.styles.textColor = green;
+            cellData.cell.styles.fontStyle = 'bold';
+          } else if (val === 'FAIL') {
+            cellData.cell.styles.textColor = crimson;
+            cellData.cell.styles.fontStyle = 'bold';
+          }
+        }
+      }
+    },
+  });
+
+  const safeExam = data.examName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const safeCls = data.className.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  doc.save(`result-sheet-${safeCls}-${safeExam}.pdf`);
+}
+
+export async function printClassResultSheetHTML(
+  data: ClassResultSheetPDFData,
+  settings: Record<string, string | boolean | null> | null,
+) {
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const subParts = [
+    `Class ${data.className.replace(/^(class\s+)+/i, '')}`,
+    data.sectionName ? `Section ${data.sectionName}` : 'All Sections',
+    data.sessionName ? `Session ${data.sessionName}` : '',
+    `Pass: ${data.summary.passCount}/${data.summary.evaluatedCount} (${data.summary.passPercentage}%)`,
+    `Avg: ${data.summary.averagePercentage}%`,
+  ].filter(Boolean);
+
+  const thSubjects = data.subjects
+    .map((s) => `<th>${escapeHtml(s.name)}<br/><small>(Max ${s.maxMarks} / Pass ${s.passingMarks})</small></th>`)
+    .join('');
+
+  const bodyRows = data.rows
+    .map((r) => {
+      const cells = data.subjects
+        .map((s) => {
+          const m = r.subjectMarks[s.id];
+          if (!m || !m.entered || m.marksObtained === null) return `<td>-</td>`;
+          return `<td class="${m.passed === false ? 'fail-cell' : ''}">${m.marksObtained}</td>`;
+        })
+        .join('');
+      const stCls = r.status === 'PASS' ? 'pass' : r.status === 'FAIL' ? 'fail' : '';
+      return `
+        <tr>
+          <td>${escapeHtml(r.rollNumber || '-')}</td>
+          <td>${escapeHtml(r.admissionNumber || '-')}</td>
+          <td class="l"><strong>${escapeHtml(r.studentName)}</strong></td>
+          ${cells}
+          <td><strong>${r.totalMax > 0 ? `${r.totalObtained}/${r.totalMax}` : '-'}</strong></td>
+          <td>${r.totalMax > 0 ? `${r.percentage}%` : '-'}</td>
+          <td><strong>${escapeHtml(r.grade || '-')}</strong></td>
+          <td>${r.rank ? `#${r.rank}` : '-'}</td>
+          <td class="${stCls}">${escapeHtml(r.status)}</td>
+        </tr>`;
+    })
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Class Result Sheet</title>
+  <style>
+    @page { size: A4 landscape; margin: 8mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; color: #181824; }
+    .hdr { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 8px; }
+    .logo { width: 48px; height: 48px; object-fit: contain; }
+    .hdr-text { text-align: center; }
+    h1 { margin: 0; color: #b91c1c; font-size: 18px; }
+    .title { font-weight: 700; font-size: 13px; margin-top: 2px; }
+    .sub { color: #4b5563; font-size: 11px; margin-top: 2px; }
+    table { width: 100%; border-collapse: collapse; font-size: 10.5px; margin-top: 8px; }
+    th, td { border: 1px solid #cbd5e1; padding: 5px 6px; text-align: center; }
+    th { background: #b91c1c; color: #fff; font-weight: 700; }
+    th small { font-weight: 400; font-size: 9px; opacity: 0.9; }
+    td.l { text-align: left; }
+    tr:nth-child(even) td { background: #fafafd; }
+    .fail-cell { background: #fce7e7 !important; color: #b91c1c; font-weight: 700; }
+    .pass { color: #15803d; font-weight: 700; }
+    .fail { color: #b91c1c; font-weight: 700; }
+    .note { font-size: 10px; color: #4b5563; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    ${logoDataUrl ? `<img class="logo" src="${logoDataUrl}" />` : ''}
+    <div class="hdr-text">
+      <h1>${escapeHtml(branding.schoolName)}</h1>
+      <div class="title">CLASS RESULT SHEET (TABULATION REGISTER) — ${escapeHtml(data.examName.toUpperCase())}</div>
+      <div class="sub">${escapeHtml(subParts.join('  |  '))}</div>
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Roll</th>
+        <th>Adm No</th>
+        <th style="text-align:left;">Student Name</th>
+        ${thSubjects}
+        <th>Total</th>
+        <th>%</th>
+        <th>Grade</th>
+        <th>Rank</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>${bodyRows}</tbody>
+  </table>
+  <div class="note">* Highlighted red cells indicate marks below passing threshold.</div>
+</body>
+</html>`;
+
+  printHiddenHtmlFrame('ckca-resultsheet-print-frame', html);
 }
 
 export interface UnpaidClassGroupPDF {
@@ -1244,6 +1912,725 @@ export async function printStudentIDCardsHTML(
     iframe.contentWindow?.focus();
     iframe.contentWindow?.print();
   }, 150);
+}
+
+// ==================== ADMIT CARDS / HALL TICKETS ====================
+
+export interface AdmitCardScheduleItem {
+  subjectName: string;
+  examDate: string;
+  startTime: string;
+  endTime: string;
+  roomNo?: string;
+}
+
+export interface AdmitCardStudent {
+  id: string;
+  name: string;
+  admissionNumber: string;
+  rollNumber?: string | null;
+  fatherName?: string | null;
+  dateOfBirth?: string | null;
+  photoPath?: string | null;
+  className?: string | null;
+  sectionName?: string | null;
+}
+
+export async function generateAdmitCardsPDF(
+  examName: string,
+  sessionName: string,
+  schedule: AdmitCardScheduleItem[],
+  students: AdmitCardStudent[],
+  settings: Record<string, string | boolean | null> | null,
+) {
+  if (students.length === 0) return;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const signatureDataUrl = await loadImageDataUrl(settings?.signaturePath as string | undefined);
+
+  const photoCache = new Map<string, string | null>();
+  await Promise.all(
+    students.map(async (s) => {
+      if (s.photoPath && !photoCache.has(s.photoPath)) {
+        photoCache.set(s.photoPath, await loadImageDataUrl(s.photoPath));
+      }
+    })
+  );
+
+  const crimson: [number, number, number] = [185, 28, 28];
+  const green: [number, number, number] = [21, 128, 61];
+  const darkInk: [number, number, number] = [24, 24, 36];
+  const mutedInk: [number, number, number] = [75, 85, 99];
+
+  // 2 Admit Cards per A4 portrait page (top half y=10..142, bottom half y=152..284)
+  students.forEach((stu, idx) => {
+    const slot = idx % 2;
+    if (idx > 0 && slot === 0) doc.addPage('a4', 'portrait');
+    const y0 = slot === 0 ? 10 : 152;
+    const cardH = 132;
+    const cardW = 190;
+    const x0 = 10;
+
+    doc.setDrawColor(crimson[0], crimson[1], crimson[2]);
+    doc.setLineWidth(0.55);
+    doc.rect(x0, y0, cardW, cardH);
+
+    if (logoDataUrl) {
+      try {
+        doc.addImage(logoDataUrl, getImageFormatFromDataUrl(logoDataUrl), x0 + 3, y0 + 2.5, 16, 16);
+      } catch { /* ignore */ }
+    }
+
+    const cx = logoDataUrl ? x0 + 102 : x0 + 95;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(crimson[0], crimson[1], crimson[2]);
+    doc.text(branding.schoolName, cx, y0 + 8, { align: 'center' });
+
+    doc.setFontSize(8.2);
+    doc.setTextColor(green[0], green[1], green[2]);
+    doc.text(branding.locationLine, cx, y0 + 12.5, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(mutedInk[0], mutedInk[1], mutedInk[2]);
+    doc.text(branding.addressLine, cx, y0 + 16.5, { align: 'center' });
+
+    // Banner
+    doc.setFillColor(crimson[0], crimson[1], crimson[2]);
+    doc.rect(x0 + 0.3, y0 + 19.5, cardW - 0.6, 6.2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text(
+      `ADMIT CARD - ${examName.toUpperCase()}${sessionName ? ` (${sessionName})` : ''}`,
+      x0 + cardW / 2,
+      y0 + 23.8,
+      { align: 'center' }
+    );
+
+    // Student photo box
+    const stuPhoto = stu.photoPath ? photoCache.get(stu.photoPath) : null;
+    doc.setFillColor(248, 249, 252);
+    doc.setDrawColor(crimson[0], crimson[1], crimson[2]);
+    doc.rect(x0 + cardW - 26, y0 + 28, 22, 26, 'FD');
+    if (stuPhoto) {
+      try {
+        doc.addImage(stuPhoto, getImageFormatFromDataUrl(stuPhoto), x0 + cardW - 25.3, y0 + 28.7, 20.6, 24.6);
+      } catch { /* ignore */ }
+    } else {
+      doc.setFontSize(7);
+      doc.setTextColor(mutedInk[0], mutedInk[1], mutedInk[2]);
+      doc.text('PHOTO', x0 + cardW - 15, y0 + 42, { align: 'center' });
+    }
+
+    const clsText = stu.className ? `Class ${stu.className.replace(/^(class\s+)+/i, '')}` : '-';
+    const clsLabel = stu.sectionName ? `${clsText} - Sec ${stu.sectionName}` : clsText;
+    const drawPair = (lbl: string, val: string, lx: number, ly: number, maxW = 50) => {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.2);
+      doc.setTextColor(mutedInk[0], mutedInk[1], mutedInk[2]);
+      doc.text(lbl, lx, ly);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(darkInk[0], darkInk[1], darkInk[2]);
+      doc.text(val || '-', lx + doc.getTextWidth(lbl) + 1.5, ly, { maxWidth: maxW });
+    };
+
+    drawPair('Student Name:', stu.name, x0 + 4, y0 + 33, 62);
+    drawPair('Roll No.:', stu.rollNumber || '-', x0 + 95, y0 + 33, 35);
+    drawPair("Father's Name:", stu.fatherName || '-', x0 + 4, y0 + 39.5, 62);
+    drawPair('Adm No.:', stu.admissionNumber || '-', x0 + 95, y0 + 39.5, 35);
+    drawPair('Class / Sec:', clsLabel, x0 + 4, y0 + 46, 62);
+    drawPair('D.O.B.:', stu.dateOfBirth ? formatDate(stu.dateOfBirth) : '-', x0 + 95, y0 + 46, 35);
+
+    // Compact Exam Timetable table inside card (up to 6 subjects fit nicely)
+    const schedRows = schedule.slice(0, 7).map((sc, sIdx) => [
+      String(sIdx + 1),
+      sc.subjectName,
+      sc.examDate ? formatDate(sc.examDate) : '-',
+      sc.startTime && sc.endTime ? `${sc.startTime} - ${sc.endTime}` : '-',
+      sc.roomNo || '-',
+    ]);
+
+    if (schedRows.length > 0) {
+      (doc as unknown as { autoTable: (opts: Record<string, unknown>) => void }).autoTable({
+        startY: y0 + 56,
+        margin: { left: x0 + 4, right: 14 },
+        tableWidth: cardW - 8,
+        head: [['#', 'Subject', 'Date', 'Timing', 'Room']],
+        body: schedRows,
+        theme: 'grid',
+        styles: { fontSize: 7.2, cellPadding: 1.5, textColor: darkInk, halign: 'center' },
+        headStyles: { fillColor: [252, 231, 231], textColor: darkInk, fontStyle: 'bold' },
+        columnStyles: {
+          0: { cellWidth: 8 },
+          1: { halign: 'left', fontStyle: 'bold' },
+        },
+      });
+    } else {
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(8);
+      doc.setTextColor(mutedInk[0], mutedInk[1], mutedInk[2]);
+      doc.text('Exam permitted for all enrolled subjects as per school date sheet.', x0 + 4, y0 + 62);
+    }
+
+    // Footer & Signatures
+    const sigY = y0 + cardH - 6;
+    doc.setDrawColor(75, 85, 99);
+    doc.setLineWidth(0.25);
+    doc.line(x0 + 6, sigY - 3.5, x0 + 54, sigY - 3.5);
+    doc.line(x0 + cardW - 54, sigY - 3.5, x0 + cardW - 6, sigY - 3.5);
+    if (signatureDataUrl) {
+      try {
+        doc.addImage(signatureDataUrl, getImageFormatFromDataUrl(signatureDataUrl), x0 + cardW - 42, sigY - 11, 22, 6.5);
+      } catch { /* ignore */ }
+    }
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(darkInk[0], darkInk[1], darkInk[2]);
+    doc.text('Candidate Signature', x0 + 30, sigY, { align: 'center' });
+    doc.text(`${settings?.principalName || 'Principal'} & Stamp`, x0 + cardW - 30, sigY, { align: 'center' });
+
+    if (slot === 0 && idx < students.length - 1) {
+      doc.setDrawColor(180, 185, 195);
+      doc.setLineDashPattern([2, 2], 0);
+      doc.line(10, 147, 200, 147);
+      doc.setLineDashPattern([], 0);
+    }
+  });
+
+  doc.save(`admit-cards-${examName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`);
+}
+
+export async function printAdmitCardsHTML(
+  examName: string,
+  sessionName: string,
+  schedule: AdmitCardScheduleItem[],
+  students: AdmitCardStudent[],
+  settings: Record<string, string | boolean | null> | null,
+) {
+  if (students.length === 0) return;
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const signatureDataUrl = await loadImageDataUrl(settings?.signaturePath as string | undefined);
+
+  const photoCache = new Map<string, string | null>();
+  await Promise.all(
+    students.map(async (s) => {
+      if (s.photoPath && !photoCache.has(s.photoPath)) {
+        photoCache.set(s.photoPath, await loadImageDataUrl(s.photoPath));
+      }
+    })
+  );
+
+  const cardsHtml = students
+    .map((stu) => {
+      const stuPhoto = stu.photoPath ? photoCache.get(stu.photoPath) : null;
+      const clsText = stu.className ? `Class ${stu.className.replace(/^(class\s+)+/i, '')}` : '-';
+      const clsLabel = stu.sectionName ? `${clsText} - Sec ${stu.sectionName}` : clsText;
+      const rowsHtml = schedule
+        .slice(0, 7)
+        .map(
+          (sc, i) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td class="l"><strong>${escapeHtml(sc.subjectName)}</strong></td>
+            <td>${sc.examDate ? escapeHtml(formatDate(sc.examDate)) : '-'}</td>
+            <td>${sc.startTime && sc.endTime ? `${escapeHtml(sc.startTime)} - ${escapeHtml(sc.endTime)}` : '-'}</td>
+            <td>${escapeHtml(sc.roomNo || '-')}</td>
+          </tr>`
+        )
+        .join('');
+
+      return `
+        <div class="admit-card">
+          <div class="hdr">
+            ${logoDataUrl ? `<img class="logo" src="${logoDataUrl}" />` : ''}
+            <div class="hdr-text">
+              <h1>${escapeHtml(branding.schoolName)}</h1>
+              <div class="loc">${escapeHtml(branding.locationLine)}</div>
+              <div class="addr">${escapeHtml(branding.addressLine)}</div>
+            </div>
+          </div>
+          <div class="banner">ADMIT CARD - ${escapeHtml(examName.toUpperCase())}${sessionName ? ` (${escapeHtml(sessionName)})` : ''}</div>
+          <div class="stu-wrap">
+            <div class="stu-meta">
+              <div><span>Student Name:</span><strong>${escapeHtml(stu.name)}</strong></div>
+              <div><span>Roll No.:</span><strong>${escapeHtml(stu.rollNumber || '-')}</strong></div>
+              <div><span>Father's Name:</span><strong>${escapeHtml(stu.fatherName || '-')}</strong></div>
+              <div><span>Adm No.:</span><strong>${escapeHtml(stu.admissionNumber || '-')}</strong></div>
+              <div><span>Class / Sec:</span><strong>${escapeHtml(clsLabel)}</strong></div>
+              <div><span>D.O.B.:</span><strong>${stu.dateOfBirth ? escapeHtml(formatDate(stu.dateOfBirth)) : '-'}</strong></div>
+            </div>
+            <div class="photo">${stuPhoto ? `<img src="${stuPhoto}" />` : '<span>PHOTO</span>'}</div>
+          </div>
+          ${
+            rowsHtml
+              ? `<table><thead><tr><th>#</th><th class="l">Subject</th><th>Date</th><th>Timing</th><th>Room</th></tr></thead><tbody>${rowsHtml}</tbody></table>`
+              : `<p class="empty-msg">Exam permitted for all enrolled subjects as per school date sheet.</p>`
+          }
+          <div class="sigs">
+            <div>Candidate Signature</div>
+            <div style="position:relative;">
+              ${signatureDataUrl ? `<img class="sig-img" src="${signatureDataUrl}" />` : ''}
+              ${escapeHtml(String(settings?.principalName || 'Principal'))} &amp; Stamp
+            </div>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Admit Cards - ${escapeHtml(examName)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 8mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; color: #181824; }
+    .admit-card { border: 1.5px solid #b91c1c; padding: 10px 12px; margin-bottom: 10mm; min-height: 128mm; display: flex; flex-direction: column; page-break-inside: avoid; }
+    .hdr { display: flex; align-items: center; gap: 10px; }
+    .logo { width: 48px; height: 48px; object-fit: contain; }
+    .hdr-text { flex: 1; text-align: center; }
+    h1 { margin: 0; color: #b91c1c; font-size: 17px; }
+    .loc { color: #15803d; font-size: 10.5px; font-weight: 700; }
+    .addr { color: #4b5563; font-size: 9.5px; }
+    .banner { background: #b91c1c; color: #fff; text-align: center; font-weight: 700; font-size: 11px; padding: 4px; margin: 6px 0 8px; }
+    .stu-wrap { display: flex; gap: 10px; margin-bottom: 8px; }
+    .stu-meta { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px; font-size: 10.5px; }
+    .stu-meta span { color: #4b5563; margin-right: 4px; }
+    .photo { width: 64px; height: 76px; border: 1px solid #b91c1c; display: flex; align-items: center; justify-content: center; font-size: 9px; color: #6b7280; overflow: hidden; }
+    .photo img { width: 100%; height: 100%; object-fit: cover; }
+    table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+    th, td { border: 1px solid #cbd5e1; padding: 4px 6px; text-align: center; }
+    th { background: #fce7e7; font-weight: 700; }
+    .l { text-align: left; }
+    .empty-msg { font-style: italic; font-size: 10.5px; color: #4b5563; }
+    .sigs { margin-top: auto; padding-top: 26px; display: flex; justify-content: space-between; font-size: 10px; }
+    .sigs > div { border-top: 1px solid #4b5563; min-width: 150px; text-align: center; padding-top: 3px; }
+    .sig-img { position: absolute; left: 50%; transform: translateX(-50%); bottom: 16px; height: 22px; object-fit: contain; }
+  </style>
+</head>
+<body>${cardsHtml}</body>
+</html>`;
+
+  printHiddenHtmlFrame('ckca-admitcard-print-frame', html);
+}
+
+// ==================== TRANSFER / BONAFIDE / CHARACTER CERTIFICATES ====================
+
+export type CertificateType = 'TC' | 'BONAFIDE' | 'CHARACTER';
+
+export interface StudentCertificateData {
+  type: CertificateType;
+  certificateNo: string;
+  issueDate: string;
+  studentName: string;
+  fatherName?: string;
+  motherName?: string;
+  admissionNumber: string;
+  dateOfBirth?: string | null;
+  admissionDate?: string | null;
+  className?: string;
+  sectionName?: string;
+  sessionName?: string;
+  leavingDate?: string;
+  leavingReason?: string;
+  conduct?: string;
+  remarks?: string;
+  photoPath?: string | null;
+}
+
+export async function generateStudentCertificatePDF(
+  cert: StudentCertificateData,
+  settings: Record<string, string | boolean | null> | null,
+) {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const signatureDataUrl = await loadImageDataUrl(settings?.signaturePath as string | undefined);
+  const stuPhoto = await loadImageDataUrl(cert.photoPath);
+
+  const crimson: [number, number, number] = [185, 28, 28];
+  const green: [number, number, number] = [21, 128, 61];
+  const darkInk: [number, number, number] = [24, 24, 36];
+  const mutedInk: [number, number, number] = [75, 85, 99];
+
+  // Double certificate border
+  doc.setDrawColor(crimson[0], crimson[1], crimson[2]);
+  doc.setLineWidth(0.9);
+  doc.rect(12, 12, 186, 273);
+  doc.setLineWidth(0.25);
+  doc.rect(14.5, 14.5, 181, 268);
+
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, getImageFormatFromDataUrl(logoDataUrl), 18, 18, 22, 22);
+    } catch { /* ignore */ }
+  }
+
+  const cx = logoDataUrl ? 113 : 105;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(18);
+  doc.setTextColor(crimson[0], crimson[1], crimson[2]);
+  doc.text(branding.schoolName, cx, 24, { align: 'center' });
+
+  doc.setFontSize(10);
+  doc.setTextColor(green[0], green[1], green[2]);
+  doc.text(branding.locationLine, cx, 30, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(mutedInk[0], mutedInk[1], mutedInk[2]);
+  doc.text(branding.addressLine, cx, 35, { align: 'center' });
+  doc.text(`UDISE Code: ${branding.udiseCode}   |   Mob: ${branding.phone || '-'}`, cx, 39.5, { align: 'center' });
+
+  const titleMap: Record<CertificateType, string> = {
+    TC: 'TRANSFER CERTIFICATE (T.C.)',
+    BONAFIDE: 'BONAFIDE STUDENT CERTIFICATE',
+    CHARACTER: 'CHARACTER CERTIFICATE',
+  };
+
+  doc.setFillColor(crimson[0], crimson[1], crimson[2]);
+  doc.rect(14.5, 45, 181, 9, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(255, 255, 255);
+  doc.text(titleMap[cert.type], 105, 51, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(darkInk[0], darkInk[1], darkInk[2]);
+  doc.text(`Certificate No.: ${cert.certificateNo}`, 20, 62);
+  doc.text(`Date of Issue: ${formatDate(cert.issueDate)}`, 190, 62, { align: 'right' });
+
+  if (stuPhoto) {
+    doc.setDrawColor(crimson[0], crimson[1], crimson[2]);
+    doc.rect(164, 67, 25, 30);
+    try {
+      doc.addImage(stuPhoto, getImageFormatFromDataUrl(stuPhoto), 164.8, 67.8, 23.4, 28.4);
+    } catch { /* ignore */ }
+  }
+
+  const clsText = cert.className ? `Class ${cert.className.replace(/^(class\s+)+/i, '')}` : '-';
+  const classSection = cert.sectionName ? `${clsText} - Section ${cert.sectionName}` : clsText;
+
+  if (cert.type === 'TC') {
+    const rows: [string, string][] = [
+      ['1. Admission No.', cert.admissionNumber || '-'],
+      ['2. Name of the Student', cert.studentName],
+      ["3. Father's Name", cert.fatherName || '-'],
+      ["4. Mother's Name", cert.motherName || '-'],
+      ['5. Date of Birth', cert.dateOfBirth ? formatDate(cert.dateOfBirth) : '-'],
+      ['6. Date of Admission', cert.admissionDate ? formatDate(cert.admissionDate) : '-'],
+      ['7. Class Last Studied', classSection],
+      ['8. Academic Session', cert.sessionName || '-'],
+      ['9. Date of Leaving School', cert.leavingDate ? formatDate(cert.leavingDate) : formatDate(cert.issueDate)],
+      ['10. Reason for Leaving', cert.leavingReason || 'Parent Request / Higher Studies'],
+      ['11. General Conduct & Character', cert.conduct || 'Good'],
+      ['12. Remarks (Fee / Attendance)', cert.remarks || 'All school dues cleared.'],
+    ];
+    (doc as unknown as { autoTable: (opts: Record<string, unknown>) => void }).autoTable({
+      startY: 70,
+      margin: { left: 20, right: stuPhoto ? 52 : 20 },
+      body: rows,
+      theme: 'grid',
+      styles: { fontSize: 10, cellPadding: 3.5, textColor: darkInk },
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: 66, fillColor: [248, 249, 252] },
+        1: { fontStyle: 'bold' },
+      },
+    });
+  } else {
+    const bodyText =
+      cert.type === 'BONAFIDE'
+        ? `This is to certify that Master/Kumari ${cert.studentName}, S/o / D/o Shri ${cert.fatherName || '________'} and Smt. ${cert.motherName || '________'}, Admission No. ${cert.admissionNumber}, is a bonafide student of this institution studying in ${classSection} during the Academic Session ${cert.sessionName || '2026-27'}.\n\nAs per our school admission register, his/her Date of Birth is ${cert.dateOfBirth ? formatDate(cert.dateOfBirth) : '________'}.\n\nHis/Her conduct and character have been found ${cert.conduct || 'Good'}. ${cert.remarks ? `\n\nRemarks: ${cert.remarks}` : ''}`
+        : `This is to certify that Master/Kumari ${cert.studentName}, S/o / D/o Shri ${cert.fatherName || '________'}, bearing Admission No. ${cert.admissionNumber}, was/is a student of ${classSection} (${cert.sessionName || '2026-27'}) at ${branding.schoolName}.\n\nTo the best of my knowledge, he/she bears a ${cert.conduct || 'Good'} moral character and has not been involved in any disciplinary misconduct during his/her stay in the school.\n\nWe wish him/her every success in life.${cert.remarks ? `\n\nRemarks: ${cert.remarks}` : ''}`;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(12);
+    doc.setTextColor(darkInk[0], darkInk[1], darkInk[2]);
+    doc.text(bodyText, 22, 108, { maxWidth: 166, lineHeightFactor: 1.6 });
+  }
+
+  const sigY = 250;
+  doc.setDrawColor(75, 85, 99);
+  doc.setLineWidth(0.3);
+  doc.line(22, sigY - 5, 72, sigY - 5);
+  doc.line(136, sigY - 5, 188, sigY - 5);
+  if (signatureDataUrl) {
+    try {
+      doc.addImage(signatureDataUrl, getImageFormatFromDataUrl(signatureDataUrl), 149, sigY - 14, 26, 8);
+    } catch { /* ignore */ }
+  }
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('Prepared By / Clerk', 47, sigY, { align: 'center' });
+  doc.text(`${settings?.principalName || 'Principal'} & Stamp`, 162, sigY, { align: 'center' });
+
+  doc.save(`${cert.type.toLowerCase()}-${cert.admissionNumber || 'student'}.pdf`);
+}
+
+export async function printStudentCertificateHTML(
+  cert: StudentCertificateData,
+  settings: Record<string, string | boolean | null> | null,
+) {
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const signatureDataUrl = await loadImageDataUrl(settings?.signaturePath as string | undefined);
+  const stuPhoto = await loadImageDataUrl(cert.photoPath);
+
+  const titleMap: Record<CertificateType, string> = {
+    TC: 'TRANSFER CERTIFICATE (T.C.)',
+    BONAFIDE: 'BONAFIDE STUDENT CERTIFICATE',
+    CHARACTER: 'CHARACTER CERTIFICATE',
+  };
+  const clsText = cert.className ? `Class ${cert.className.replace(/^(class\s+)+/i, '')}` : '-';
+  const classSection = cert.sectionName ? `${clsText} - Section ${cert.sectionName}` : clsText;
+
+  const bodyHtml =
+    cert.type === 'TC'
+      ? `<div style="display:flex;gap:14px;align-items:flex-start;">
+          <table style="flex:1;">
+            <tbody>
+              <tr><th>1. Admission No.</th><td>${escapeHtml(cert.admissionNumber || '-')}</td></tr>
+              <tr><th>2. Student Name</th><td>${escapeHtml(cert.studentName)}</td></tr>
+              <tr><th>3. Father's Name</th><td>${escapeHtml(cert.fatherName || '-')}</td></tr>
+              <tr><th>4. Mother's Name</th><td>${escapeHtml(cert.motherName || '-')}</td></tr>
+              <tr><th>5. Date of Birth</th><td>${cert.dateOfBirth ? escapeHtml(formatDate(cert.dateOfBirth)) : '-'}</td></tr>
+              <tr><th>6. Date of Admission</th><td>${cert.admissionDate ? escapeHtml(formatDate(cert.admissionDate)) : '-'}</td></tr>
+              <tr><th>7. Class Last Studied</th><td>${escapeHtml(classSection)}</td></tr>
+              <tr><th>8. Academic Session</th><td>${escapeHtml(cert.sessionName || '-')}</td></tr>
+              <tr><th>9. Date of Leaving</th><td>${escapeHtml(formatDate(cert.leavingDate || cert.issueDate))}</td></tr>
+              <tr><th>10. Reason for Leaving</th><td>${escapeHtml(cert.leavingReason || 'Parent Request / Higher Studies')}</td></tr>
+              <tr><th>11. General Conduct</th><td>${escapeHtml(cert.conduct || 'Good')}</td></tr>
+              <tr><th>12. Remarks</th><td>${escapeHtml(cert.remarks || 'All school dues cleared.')}</td></tr>
+            </tbody>
+          </table>
+          ${stuPhoto ? `<div class="stu-photo"><img src="${stuPhoto}" /></div>` : ''}
+        </div>`
+      : `<div class="prose-wrap">
+          ${stuPhoto ? `<div class="stu-photo" style="float:right;margin-left:16px;"><img src="${stuPhoto}" /></div>` : ''}
+          ${
+            cert.type === 'BONAFIDE'
+              ? `<p>This is to certify that Master/Kumari <strong>${escapeHtml(cert.studentName)}</strong>, S/o / D/o Shri <strong>${escapeHtml(cert.fatherName || '________')}</strong> and Smt. <strong>${escapeHtml(cert.motherName || '________')}</strong>, Admission No. <strong>${escapeHtml(cert.admissionNumber)}</strong>, is a bonafide student of this institution studying in <strong>${escapeHtml(classSection)}</strong> during the Academic Session <strong>${escapeHtml(cert.sessionName || '2026-27')}</strong>.</p>
+                 <p>As per our school admission register, his/her Date of Birth is <strong>${cert.dateOfBirth ? escapeHtml(formatDate(cert.dateOfBirth)) : '________'}</strong>.</p>
+                 <p>His/Her conduct and character have been found <strong>${escapeHtml(cert.conduct || 'Good')}</strong>.</p>`
+              : `<p>This is to certify that Master/Kumari <strong>${escapeHtml(cert.studentName)}</strong>, S/o / D/o Shri <strong>${escapeHtml(cert.fatherName || '________')}</strong>, bearing Admission No. <strong>${escapeHtml(cert.admissionNumber)}</strong>, was/is a student of <strong>${escapeHtml(classSection)}</strong> (${escapeHtml(cert.sessionName || '2026-27')}) at <strong>${escapeHtml(branding.schoolName)}</strong>.</p>
+                 <p>To the best of my knowledge, he/she bears a <strong>${escapeHtml(cert.conduct || 'Good')}</strong> moral character and has not been involved in any disciplinary misconduct during his/her stay in the school.</p>
+                 <p>We wish him/her every success in life.</p>`
+          }
+          ${cert.remarks ? `<p><strong>Remarks:</strong> ${escapeHtml(cert.remarks)}</p>` : ''}
+        </div>`;
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(titleMap[cert.type])}</title>
+  <style>
+    @page { size: A4 portrait; margin: 10mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; color: #181824; }
+    .outer { border: 2.5px solid #b91c1c; padding: 3px; min-height: 274mm; display: flex; }
+    .inner { border: 1px solid #b91c1c; padding: 18px 22px; flex: 1; display: flex; flex-direction: column; }
+    .hdr { display: flex; align-items: center; gap: 14px; }
+    .logo { width: 70px; height: 70px; object-fit: contain; }
+    .hdr-text { flex: 1; text-align: center; }
+    h1 { margin: 0; color: #b91c1c; font-size: 22px; }
+    .loc { color: #15803d; font-weight: 700; font-size: 13px; margin: 2px 0; }
+    .addr { color: #4b5563; font-size: 11px; }
+    .banner { background: #b91c1c; color: #fff; text-align: center; font-weight: 700; font-size: 14px; padding: 7px; margin: 14px 0 12px; letter-spacing: 0.6px; }
+    .meta { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 18px; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+    th { width: 42%; background: #f8f9fc; font-weight: 700; }
+    td { font-weight: 600; }
+    .stu-photo { width: 84px; height: 100px; border: 1.5px solid #b91c1c; padding: 2px; flex-shrink: 0; }
+    .stu-photo img { width: 100%; height: 100%; object-fit: cover; }
+    .prose-wrap { font-size: 14.5px; line-height: 1.9; margin-top: 18px; }
+    .sigs { margin-top: auto; padding-top: 60px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; }
+    .sigs > div { border-top: 1px solid #4b5563; min-width: 170px; text-align: center; padding-top: 5px; }
+    .sig-img { position: absolute; left: 50%; transform: translateX(-50%); bottom: 24px; height: 28px; object-fit: contain; }
+  </style>
+</head>
+<body>
+  <div class="outer"><div class="inner">
+    <div class="hdr">
+      ${logoDataUrl ? `<img class="logo" src="${logoDataUrl}" />` : ''}
+      <div class="hdr-text">
+        <h1>${escapeHtml(branding.schoolName)}</h1>
+        <div class="loc">${escapeHtml(branding.locationLine)}</div>
+        <div class="addr">${escapeHtml(branding.addressLine)}</div>
+        <div class="addr">UDISE Code: ${escapeHtml(branding.udiseCode)} &nbsp;|&nbsp; Mob: ${escapeHtml(branding.phone || '-')}</div>
+      </div>
+    </div>
+    <div class="banner">${escapeHtml(titleMap[cert.type])}</div>
+    <div class="meta">
+      <div>Certificate No.: ${escapeHtml(cert.certificateNo)}</div>
+      <div>Date of Issue: ${escapeHtml(formatDate(cert.issueDate))}</div>
+    </div>
+    ${bodyHtml}
+    <div class="sigs">
+      <div>Prepared By / Clerk</div>
+      <div style="position:relative;">
+        ${signatureDataUrl ? `<img class="sig-img" src="${signatureDataUrl}" />` : ''}
+        ${escapeHtml(String(settings?.principalName || 'Principal'))} &amp; Stamp
+      </div>
+    </div>
+  </div></div>
+</body>
+</html>`;
+
+  printHiddenHtmlFrame('ckca-certificate-print-frame', html);
+}
+
+// ==================== WEEKLY TIMETABLE ====================
+
+export async function generateTimetablePDF(
+  title: string,
+  days: Array<{ day: number; label: string }>,
+  periods: Array<{ periodNo: number; startTime: string; endTime: string }>,
+  cellLookup: Record<string, { primary: string; secondary?: string }>,
+  settings: Record<string, string | boolean | null> | null,
+) {
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const branding = getReceiptBranding(settings);
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const crimson: [number, number, number] = [185, 28, 28];
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(crimson[0], crimson[1], crimson[2]);
+  doc.text(branding.schoolName, pageWidth / 2, 14, { align: 'center' });
+
+  doc.setFontSize(11);
+  doc.setTextColor(24, 24, 36);
+  doc.text(`WEEKLY TIMETABLE — ${title.toUpperCase()}`, pageWidth / 2, 21, { align: 'center' });
+
+  const head = [['Day / Period', ...periods.map((p) => `P${p.periodNo}\n(${p.startTime}-${p.endTime})`)]];
+  const body = days.map((d) => [
+    d.label,
+    ...periods.map((p) => {
+      const cell = cellLookup[`${d.day}:${p.periodNo}`];
+      if (!cell) return '-';
+      return cell.secondary ? `${cell.primary}\n${cell.secondary}` : cell.primary;
+    }),
+  ]);
+
+  (doc as unknown as { autoTable: (opts: Record<string, unknown>) => void }).autoTable({
+    startY: 27,
+    margin: { left: 10, right: 10 },
+    head,
+    body,
+    theme: 'grid',
+    headStyles: { fillColor: crimson, textColor: [255, 255, 255], halign: 'center', fontSize: 8 },
+    styles: { fontSize: 8, halign: 'center', valign: 'middle', cellPadding: 3 },
+    columnStyles: { 0: { fontStyle: 'bold', fillColor: [252, 231, 231], halign: 'left', cellWidth: 26 } },
+  });
+
+  doc.save(`timetable-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`);
+}
+
+// ==================== TEACHER SALARY SLIP ====================
+
+export interface SalarySlipData {
+  teacherName: string;
+  employeeId: string;
+  subject?: string | null;
+  monthName: string;
+  year: number;
+  basePaise: number;
+  bonusPaise: number;
+  deductPaise: number;
+  netPaise: number;
+  paymentDate: string;
+  paymentMethod: string;
+  referenceNo?: string | null;
+  remarks?: string | null;
+}
+
+export async function generateSalarySlipPDF(
+  slip: SalarySlipData,
+  settings: Record<string, string | boolean | null> | null,
+) {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const signatureDataUrl = await loadImageDataUrl(settings?.signaturePath as string | undefined);
+  const crimson: [number, number, number] = [185, 28, 28];
+  const green: [number, number, number] = [21, 128, 61];
+  const darkInk: [number, number, number] = [24, 24, 36];
+
+  doc.setDrawColor(crimson[0], crimson[1], crimson[2]);
+  doc.setLineWidth(0.55);
+  doc.rect(12, 12, 186, 132);
+
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, getImageFormatFromDataUrl(logoDataUrl), 16, 15, 18, 18);
+    } catch { /* ignore */ }
+  }
+
+  const cx = logoDataUrl ? 113 : 105;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(crimson[0], crimson[1], crimson[2]);
+  doc.text(branding.schoolName, cx, 21, { align: 'center' });
+  doc.setFontSize(9);
+  doc.setTextColor(green[0], green[1], green[2]);
+  doc.text(branding.locationLine, cx, 26, { align: 'center' });
+
+  doc.setFillColor(crimson[0], crimson[1], crimson[2]);
+  doc.rect(12.3, 35, 185.4, 7, 'F');
+  doc.setFontSize(10.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text(`STAFF SALARY SLIP — ${slip.monthName.toUpperCase()} ${slip.year}`, 105, 39.8, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(darkInk[0], darkInk[1], darkInk[2]);
+  doc.text(`Employee Name: ${slip.teacherName}`, 18, 50);
+  doc.text(`Employee ID: ${slip.employeeId}`, 130, 50);
+  doc.text(`Department / Subject: ${slip.subject || '-'}`, 18, 57);
+  doc.text(`Pay Date: ${formatDate(slip.paymentDate)}`, 130, 57);
+
+  (doc as unknown as { autoTable: (opts: Record<string, unknown>) => void }).autoTable({
+    startY: 63,
+    margin: { left: 18, right: 18 },
+    head: [['Description', 'Amount (Rs.)']],
+    body: [
+      ['Basic Monthly Salary', formatPdfCurrency(slip.basePaise)],
+      ['Bonus / Allowance (+)', formatPdfCurrency(slip.bonusPaise)],
+      ['Deductions (-)', formatPdfCurrency(slip.deductPaise)],
+      ['NET SALARY PAID', formatPdfCurrency(slip.netPaise)],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [252, 231, 231], textColor: darkInk, fontStyle: 'bold' },
+    styles: { fontSize: 9.5, cellPadding: 3, textColor: darkInk },
+    columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } },
+  });
+
+  const afterY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
+  doc.setFontSize(9);
+  doc.text(`Payment Mode: ${slip.paymentMethod}${slip.referenceNo ? `   |   Ref: ${slip.referenceNo}` : ''}`, 18, afterY);
+  if (slip.remarks) doc.text(`Remarks: ${slip.remarks}`, 18, afterY + 6);
+
+  const sigY = 136;
+  doc.line(18, sigY - 4, 62, sigY - 4);
+  doc.line(142, sigY - 4, 190, sigY - 4);
+  if (signatureDataUrl) {
+    try {
+      doc.addImage(signatureDataUrl, getImageFormatFromDataUrl(signatureDataUrl), 154, sigY - 11, 24, 6.5);
+    } catch { /* ignore */ }
+  }
+  doc.setFontSize(8.5);
+  doc.text('Employee Signature', 40, sigY, { align: 'center' });
+  doc.text(`${settings?.principalName || 'Principal'} & Stamp`, 166, sigY, { align: 'center' });
+
+  doc.save(`salary-slip-${slip.employeeId}-${slip.monthName.toLowerCase()}-${slip.year}.pdf`);
 }
 
 export function printElement(elementId: string) {

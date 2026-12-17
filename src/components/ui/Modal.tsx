@@ -1,4 +1,4 @@
-import { ReactNode, useState } from 'react';
+import { ReactNode, useState, useEffect } from 'react';
 import { X, AlertTriangle } from 'lucide-react';
 
 interface ModalProps {
@@ -10,6 +10,15 @@ interface ModalProps {
 }
 
 export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const sizes = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' };
@@ -20,7 +29,12 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
       <div className={`relative w-full ${sizes[size]} bg-surface text-ink rounded-2xl shadow-modal border border-subtle max-h-[90vh] flex flex-col`}>
         <div className="flex items-center justify-between p-4 border-b border-subtle">
           <h2 className="text-lg font-semibold text-ink">{title}</h2>
-          <button onClick={onClose} className="p-1.5 rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors">
+          <button
+            type="button"
+            aria-label="Close modal"
+            onClick={onClose}
+            className="p-1.5 rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>

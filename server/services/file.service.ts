@@ -12,6 +12,13 @@ import {
 import { createAuditLog } from './auth.service';
 
 export function getDefaultLocalDataPath(): string {
+  const testDirOverride = process.env.CKCA_TEST_DATA_DIR?.trim();
+  if (testDirOverride) {
+    const testLocal = path.resolve(testDirOverride, 'local-data');
+    if (!fs.existsSync(testLocal)) fs.mkdirSync(testLocal, { recursive: true });
+    return testLocal;
+  }
+
   let base: string;
   try {
     base = isDevelopment() || !app || !app.getPath
@@ -34,6 +41,13 @@ export async function resolveLocalDataPath(): Promise<{
   isCustom: boolean;
 }> {
   const defaultPath = path.resolve(getDefaultLocalDataPath());
+  if (process.env.CKCA_TEST_DATA_DIR?.trim()) {
+    return {
+      localDataPath: defaultPath,
+      defaultLocalDataPath: defaultPath,
+      isCustom: false,
+    };
+  }
   try {
     const db = getPrismaClient();
     const config = await db.systemConfig.findUnique({ where: { key: 'local_data_path' } });
@@ -129,6 +143,13 @@ export async function selectLocalDataLocation(): Promise<string | null> {
 }
 
 export function getUploadsPath(): string {
+  const testDirOverride = process.env.CKCA_TEST_DATA_DIR?.trim();
+  if (testDirOverride) {
+    const testUploads = path.resolve(testDirOverride, 'uploads');
+    if (!fs.existsSync(testUploads)) fs.mkdirSync(testUploads, { recursive: true });
+    return testUploads;
+  }
+
   const isDev = process.env.NODE_ENV === 'development';
   let base: string;
   try {
@@ -143,6 +164,13 @@ export function getUploadsPath(): string {
 }
 
 export async function getBackupsPath(): Promise<string> {
+  const testDirOverride = process.env.CKCA_TEST_DATA_DIR?.trim();
+  if (testDirOverride) {
+    const testBackups = path.resolve(testDirOverride, 'backups');
+    if (!fs.existsSync(testBackups)) fs.mkdirSync(testBackups, { recursive: true });
+    return testBackups;
+  }
+
   const db = getPrismaClient();
   const settings = await db.schoolSetting.findFirst();
 

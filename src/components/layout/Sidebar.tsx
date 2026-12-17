@@ -4,6 +4,7 @@ import {
   LayoutDashboard, Users, UserPlus, GraduationCap, BookOpen,
   CreditCard, Wallet, ClipboardCheck, FileText, BarChart3, PieChart,
   Bell, Database, Settings, ChevronLeft, ChevronRight, School,
+  CalendarDays, ArrowUpRight, Receipt,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
@@ -19,11 +20,14 @@ export const navItems = [
   { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, permission: 'dashboard' },
   { path: '/students', label: 'Students', icon: Users, permission: 'students', featureId: 'students' },
   { path: '/admissions', label: 'Admissions', icon: UserPlus, permission: 'admissions', featureId: 'admissions' },
+  { path: '/promotions', label: 'Promotions', icon: ArrowUpRight, permission: 'students', featureId: 'students' },
   { path: '/classes', label: 'Classes & Sections', icon: School, permission: 'classes', featureId: 'classes' },
+  { path: '/timetable', label: 'Timetable', icon: CalendarDays, permission: 'classes', featureId: 'classes' },
   { path: '/teachers', label: 'Teachers', icon: GraduationCap, permission: 'teachers', featureId: 'teachers' },
   { path: '/subjects', label: 'Subjects', icon: BookOpen, permission: 'subjects', featureId: 'subjects' },
   { path: '/fees', label: 'Fees', icon: CreditCard, permission: 'fees', featureId: 'fees' },
   { path: '/payments', label: 'Payments', icon: Wallet, permission: 'payments', featureId: 'payments' },
+  { path: '/payroll', label: 'Payroll & Expenses', icon: Receipt, permission: 'fees', featureId: 'fees' },
   { path: '/attendance', label: 'Attendance', icon: ClipboardCheck, permission: 'attendance', featureId: 'attendance' },
   { path: '/examinations', label: 'Examinations', icon: FileText, permission: 'exams', featureId: 'examinations' },
   { path: '/results', label: 'Results', icon: BarChart3, permission: 'results', featureId: 'results' },

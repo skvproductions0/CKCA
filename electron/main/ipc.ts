@@ -12,6 +12,7 @@ import * as creatorService from '../../server/services/creator.service';
 import * as featureService from '../../server/services/feature.service';
 import * as sessionService from '../../server/services/session.service';
 import * as systemService from '../../server/services/system.service';
+import * as operationsService from '../../server/services/operations.service';
 
 type IpcHandler = (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>;
 
@@ -535,6 +536,8 @@ export function registerIpcHandlers(): void {
     academicService.getStudentResults(studentId as string, examId as string | undefined, getEffectiveSchoolId(event)), 'results');
   handle('results:rankings', async (event, examId: unknown, sectionId?: unknown) =>
     academicService.getClassRankings(examId as string, sectionId as string | undefined, getEffectiveSchoolId(event)), 'results');
+  handle('results:sheet', async (event, examId: unknown, sectionId?: unknown) =>
+    academicService.getExamResultSheet(examId as string, sectionId as string | undefined, getEffectiveSchoolId(event)), 'results');
   handle('grading:list', async (event) => academicService.getGradingRules(getEffectiveSchoolId(event)));
   handle('grading:update', async (event, rules: unknown) => {
     const session = requireAuth(event, '*');
@@ -702,6 +705,102 @@ export function registerIpcHandlers(): void {
     fileService.openFile(filePath as string));
   handle('files:readDataUrl', async (_event, filePath: unknown) =>
     fileService.readFileAsDataUrl(filePath as string));
+
+  // Exam Schedules & Admit Cards
+  handle('exams:schedule:save', async (event, examId: unknown, schedule: unknown) => {
+    const session = requireAuth(event, 'exams');
+    return operationsService.saveExamSchedule(
+      examId as string,
+      schedule as operationsService.ExamScheduleEntry[],
+      session.userId,
+      getEffectiveSchoolId(event)
+    );
+  });
+  handle('exams:admitCards', async (event, examId: unknown, sectionId?: unknown) => {
+    requireAuth(event);
+    return operationsService.getExamAdmitCardsData(
+      examId as string,
+      sectionId as string | undefined,
+      getEffectiveSchoolId(event)
+    );
+  }, 'exams');
+
+  // Class Timetable & Teacher Routine
+  handle('timetable:list', async (event, filters?: unknown) => {
+    requireAuth(event);
+    return operationsService.getTimetable(
+      (filters as { classId?: string; sectionId?: string; teacherId?: string }) || {},
+      getEffectiveSchoolId(event)
+    );
+  }, 'classes');
+  handle('timetable:save', async (event, data: unknown) => {
+    const session = requireAuth(event, 'classes');
+    return operationsService.saveTimetableSlot(
+      data as Parameters<typeof operationsService.saveTimetableSlot>[0],
+      session.userId,
+      getEffectiveSchoolId(event)
+    );
+  });
+  handle('timetable:delete', async (event, id: unknown) => {
+    const session = requireAuth(event, 'classes');
+    return operationsService.deleteTimetableSlot(id as string, session.userId, getEffectiveSchoolId(event));
+  });
+
+  // Staff Payroll & School Expenses
+  handle('payroll:summary', async (event, month: unknown, year: unknown) => {
+    requireAuth(event);
+    return operationsService.getPayrollSummary(Number(month), Number(year), getEffectiveSchoolId(event));
+  }, 'fees');
+  handle('payroll:pay', async (event, data: unknown) => {
+    const session = requireAuth(event, 'fees');
+    return operationsService.payTeacherSalary(
+      data as Parameters<typeof operationsService.payTeacherSalary>[0],
+      session.userId,
+      getEffectiveSchoolId(event)
+    );
+  });
+  handle('payroll:cancel', async (event, id: unknown) => {
+    const session = requireAuth(event, 'fees');
+    return operationsService.cancelSalaryPayment(id as string, session.userId, getEffectiveSchoolId(event));
+  });
+  handle('expenses:list', async (event, filters?: unknown) => {
+    requireAuth(event);
+    return operationsService.getExpenses(
+      (filters as { category?: string; startDate?: string; endDate?: string; search?: string }) || {},
+      getEffectiveSchoolId(event)
+    );
+  }, 'fees');
+  handle('expenses:create', async (event, data: unknown) => {
+    const session = requireAuth(event, 'fees');
+    return operationsService.createExpense(
+      data as Parameters<typeof operationsService.createExpense>[0],
+      session.userId,
+      getEffectiveSchoolId(event)
+    );
+  });
+  handle('expenses:delete', async (event, id: unknown) => {
+    const session = requireAuth(event, 'fees');
+    return operationsService.deleteExpense(id as string, session.userId, getEffectiveSchoolId(event));
+  });
+
+  // Student Promotions & Bulk Class Rollover
+  handle('promotions:preview', async (event, sourceYearId: unknown, sourceClassId: unknown, sectionId?: unknown) => {
+    requireAuth(event);
+    return operationsService.getPromotionPreview(
+      sourceYearId as string,
+      sourceClassId as string,
+      sectionId as string | undefined,
+      getEffectiveSchoolId(event)
+    );
+  }, 'students');
+  handle('promotions:execute', async (event, data: unknown) => {
+    const session = requireAuth(event, 'students');
+    return operationsService.executeBulkPromotion(
+      data as Parameters<typeof operationsService.executeBulkPromotion>[0],
+      session.userId,
+      getEffectiveSchoolId(event)
+    );
+  });
 }
 
 export function cleanupSession(webContentsId: number): void {

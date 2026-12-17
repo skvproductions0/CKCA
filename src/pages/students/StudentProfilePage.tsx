@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, User, CreditCard, ClipboardCheck, FileText, FolderOpen, Activity, MoreVertical, Edit, Trash2, Eye, Download, ExternalLink, Printer, Plus, IdCard } from 'lucide-react';
+import { ArrowLeft, User, CreditCard, ClipboardCheck, FileText, FolderOpen, Activity, MoreVertical, Edit, Trash2, Eye, Download, ExternalLink, Printer, Plus, IdCard, FileCheck2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, Badge } from '../../components/ui/Common';
@@ -8,6 +8,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal, TypeConfirmDialog } from '../../components/ui/Modal';
 import { StudentIdCardModal } from '../../components/students/StudentIdCardModal';
+import { StudentCertificateModal } from '../../components/students/StudentCertificateModal';
 import { formatCurrency, formatDate, formatDateTime, apiCall, getLocalFileUrl } from '../../utils/helpers';
 import { generateReceiptPDF, generateReportCardPDF, printReceiptHTML, StudentIDCardData } from '../../utils/pdf';
 
@@ -87,6 +88,7 @@ export default function StudentProfilePage() {
   const [savingFeeEdit, setSavingFeeEdit] = useState(false);
   const [feeEditForm, setFeeEditForm] = useState({ total: '0', discount: '0', previousDue: '0' });
   const [showIdCardModal, setShowIdCardModal] = useState(false);
+  const [showCertModal, setShowCertModal] = useState(false);
 
   useEffect(() => {
     const tab = searchParams.get('tab');
@@ -317,6 +319,10 @@ export default function StudentProfilePage() {
             <Button variant="secondary" className="w-full" onClick={() => setShowIdCardModal(true)}>
               <IdCard className="w-4 h-4 mr-1.5" />
               ID Card
+            </Button>
+            <Button variant="secondary" className="w-full" onClick={() => setShowCertModal(true)}>
+              <FileCheck2 className="w-4 h-4 mr-1.5" />
+              TC / Certificates
             </Button>
           </div>
         </div>
@@ -782,6 +788,25 @@ export default function StudentProfilePage() {
         ]}
         schoolSettings={schoolSettings}
         sessionName={academicYear?.name}
+      />
+
+      {/* Transfer / Bonafide / Character Certificate Modal */}
+      <StudentCertificateModal
+        isOpen={showCertModal}
+        onClose={() => setShowCertModal(false)}
+        student={{
+          name: studentName,
+          admissionNumber: String(s.admissionNumber || ''),
+          fatherName: s.fatherName ? String(s.fatherName) : null,
+          motherName: s.motherName ? String(s.motherName) : null,
+          dateOfBirth: s.dateOfBirth ? String(s.dateOfBirth) : null,
+          admissionDate: s.admissionDate ? String(s.admissionDate) : null,
+          photoPath: photoUrl || null,
+          className: cls?.name || null,
+          sectionName: sec?.name || null,
+          sessionName: academicYear?.name || null,
+        }}
+        schoolSettings={schoolSettings}
       />
     </div>
   );

@@ -13,6 +13,16 @@ export function isDevelopment(): boolean {
 }
 
 export function getDatabasePath(): string {
+  const testDbOverride = process.env.CKCA_TEST_DB_PATH?.trim();
+  if (testDbOverride) {
+    const resolved = path.resolve(testDbOverride);
+    const parent = path.dirname(resolved);
+    if (!fs.existsSync(parent)) {
+      fs.mkdirSync(parent, { recursive: true });
+    }
+    return resolved;
+  }
+
   if (isDevelopment()) {
     const ckcaPrisma = path.join(process.cwd(), "CKCA", "prisma", "dev.db");
     if (fs.existsSync(ckcaPrisma)) return ckcaPrisma;

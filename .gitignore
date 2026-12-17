@@ -16,3 +16,6 @@ backups/
 local-data/
 .DS_Store
 Thumbs.db
+.test-sandbox/
+playwright-report/
+test-results/

@@ -836,10 +836,26 @@ export async function getStudentResults(studentId: string, examId?: string, scho
     const totalMax = results.reduce((s, r) => s + r.maxMarks, 0);
     const percentage = calculatePercentage(totalObtained, totalMax);
     const gradingRules = await getGradingRules(schoolId);
-    const grade = calculateGrade(percentage, gradingRules);
-    const passed = results.every(r => r.marksObtained >= (r.subject?.passingMarks || 40));
+    const grade = results.length > 0 ? calculateGrade(percentage, gradingRules) : '-';
+    const passed = results.length > 0 && results.every((r) => r.marksObtained >= (r.subject?.passingMarks ?? 33));
+    let rank: number | null = null;
+    if (results.length > 0) {
+      const rankings = await getClassRankings(examId, undefined, schoolId);
+      const match = rankings.find((rk) => rk.student.id === studentId);
+      if (match) rank = match.rank;
+    }
 
-    return { results, summary: { totalObtained, totalMax, percentage, grade, result: passed ? 'PASS' : 'FAIL' } };
+    return {
+      results,
+      summary: {
+        totalObtained,
+        totalMax,
+        percentage,
+        grade,
+        rank,
+        result: results.length === 0 ? 'PENDING' : passed ? 'PASS' : 'FAIL',
+      },
+    };
   }
 
   return { results };
@@ -854,6 +870,9 @@ export async function getClassRankings(examId: string, sectionId?: string, schoo
 
   const exam = await db.exam.findUnique({ where: { id: examId } });
   if (!exam) throw new Error('Exam not found.');
+  if (schoolId && exam.schoolId && exam.schoolId !== schoolId) {
+    throw new Error('Exam not found.');
+  }
 
   const students = await db.student.findMany({
     where: {
@@ -864,22 +883,237 @@ export async function getClassRankings(examId: string, sectionId?: string, schoo
       OR: [{ academicYearId: exam.academicYearId }, { academicYearId: null }],
       ...(schoolId ? { schoolId } : {}),
     },
+    include: { section: true },
   });
 
-  const rankings = await Promise.all(
-    students.map(async (student) => {
-      const results = await db.result.findMany({ where: { studentId: student.id, examId } });
-      const totalObtained = results.reduce((s, r) => s + r.marksObtained, 0);
-      const totalMax = results.reduce((s, r) => s + r.maxMarks, 0);
-      const percentage = calculatePercentage(totalObtained, totalMax);
-      return { student, totalObtained, totalMax, percentage };
-    })
-  );
+  const examResults = await db.result.findMany({
+    where: { examId, ...(schoolId ? { schoolId } : {}) },
+    include: { subject: true },
+  });
+  const byStudent = new Map<string, typeof examResults>();
+  for (const r of examResults) {
+    const arr = byStudent.get(r.studentId) || [];
+    arr.push(r);
+    byStudent.set(r.studentId, arr);
+  }
 
-  return rankings
-    .filter(r => r.totalMax > 0)
-    .sort((a, b) => b.percentage - a.percentage)
-    .map((r, i) => ({ ...r, rank: i + 1 }));
+  const rankings = students.map((student) => {
+    const results = byStudent.get(student.id) || [];
+    const totalObtained = results.reduce((s, r) => s + r.marksObtained, 0);
+    const totalMax = results.reduce((s, r) => s + r.maxMarks, 0);
+    const percentage = calculatePercentage(totalObtained, totalMax);
+    const passed = results.length > 0 && results.every((r) => r.marksObtained >= (r.subject?.passingMarks ?? 33));
+    return { student, totalObtained, totalMax, percentage, passed };
+  });
+
+  const sorted = rankings
+    .filter((r) => r.totalMax > 0)
+    .sort((a, b) => b.percentage - a.percentage || b.totalObtained - a.totalObtained);
+
+  let currentRank = 0;
+  let lastKey = '';
+  return sorted.map((r, i) => {
+    const key = `${r.percentage}:${r.totalObtained}`;
+    if (key !== lastKey) {
+      currentRank = i + 1;
+      lastKey = key;
+    }
+    return { ...r, rank: currentRank };
+  });
+}
+
+export async function getExamResultSheet(examId: string, sectionId?: string, schoolId?: string) {
+  const db = getPrismaClient();
+  const exam = await db.exam.findUnique({
+    where: { id: examId },
+    include: { class: true, academicYear: true },
+  });
+  if (!exam) throw new Error('Exam not found.');
+  if (schoolId && exam.schoolId && exam.schoolId !== schoolId) {
+    throw new Error('Exam not found.');
+  }
+
+  const [subjects, students, examResults, gradingRules, settings] = await Promise.all([
+    db.subject.findMany({
+      where: {
+        classId: exam.classId,
+        deletedAt: null,
+        isActive: true,
+        ...(schoolId ? { schoolId } : {}),
+      },
+      orderBy: [{ name: 'asc' }],
+    }),
+    db.student.findMany({
+      where: {
+        classId: exam.classId,
+        ...(sectionId ? { sectionId } : {}),
+        status: 'ACTIVE',
+        deletedAt: null,
+        OR: [{ academicYearId: exam.academicYearId }, { academicYearId: null }],
+        ...(schoolId ? { schoolId } : {}),
+      },
+      include: { class: true, section: true },
+      orderBy: [{ rollNumber: 'asc' }, { name: 'asc' }],
+    }),
+    db.result.findMany({
+      where: { examId, ...(schoolId ? { schoolId } : {}) },
+      include: { subject: true },
+    }),
+    getGradingRules(schoolId),
+    db.schoolSetting.findFirst({ where: { ...(schoolId ? { schoolId } : {}) } }),
+  ]);
+
+  const studentIds = students.map((s) => s.id);
+  const attendanceGroups = studentIds.length > 0
+    ? await db.attendance.groupBy({
+        by: ['studentId', 'status'],
+        where: {
+          academicYearId: exam.academicYearId,
+          studentId: { in: studentIds },
+          ...(schoolId ? { schoolId } : {}),
+        },
+        _count: { _all: true },
+      })
+    : [];
+
+  const attendanceMap = new Map<string, { present: number; workingDays: number; percentage: number }>();
+  for (const row of attendanceGroups) {
+    const cur = attendanceMap.get(row.studentId) || { present: 0, workingDays: 0, percentage: 0 };
+    cur.workingDays += row._count._all;
+    if (row.status === 'PRESENT') cur.present += row._count._all;
+    cur.percentage = cur.workingDays > 0 ? Math.round((cur.present / cur.workingDays) * 10000) / 100 : 0;
+    attendanceMap.set(row.studentId, cur);
+  }
+
+  const resultLookup = new Map<string, (typeof examResults)[number]>();
+  for (const r of examResults) {
+    resultLookup.set(`${r.studentId}:${r.subjectId}`, r);
+  }
+
+  const enableRanking = settings ? settings.enableRanking : true;
+
+  const rows = students.map((student) => {
+    const subjectMarks: Record<
+      string,
+      {
+        subjectId: string;
+        subjectName: string;
+        maxMarks: number;
+        passingMarks: number;
+        marksObtained: number | null;
+        percentage: number | null;
+        grade: string;
+        passed: boolean | null;
+        entered: boolean;
+      }
+    > = {};
+
+    let totalObtained = 0;
+    let totalMax = 0;
+    let enteredCount = 0;
+    let allPassed = true;
+    const rawResults: Array<Record<string, unknown>> = [];
+
+    for (const subj of subjects) {
+      const rec = resultLookup.get(`${student.id}:${subj.id}`);
+      const passing = subj.passingMarks ?? 33;
+      if (rec) {
+        const pct = calculatePercentage(rec.marksObtained, rec.maxMarks || subj.maxMarks);
+        const passed = rec.marksObtained >= passing;
+        if (!passed) allPassed = false;
+        totalObtained += rec.marksObtained;
+        totalMax += rec.maxMarks || subj.maxMarks;
+        enteredCount++;
+        subjectMarks[subj.id] = {
+          subjectId: subj.id,
+          subjectName: subj.name,
+          maxMarks: rec.maxMarks || subj.maxMarks,
+          passingMarks: passing,
+          marksObtained: rec.marksObtained,
+          percentage: pct,
+          grade: rec.grade || calculateGrade(pct, gradingRules),
+          passed,
+          entered: true,
+        };
+        rawResults.push({
+          ...rec,
+          subject: subj,
+        });
+      } else {
+        subjectMarks[subj.id] = {
+          subjectId: subj.id,
+          subjectName: subj.name,
+          maxMarks: subj.maxMarks,
+          passingMarks: passing,
+          marksObtained: null,
+          percentage: null,
+          grade: '-',
+          passed: null,
+          entered: false,
+        };
+      }
+    }
+
+    const percentage = totalMax > 0 ? calculatePercentage(totalObtained, totalMax) : 0;
+    const grade = enteredCount > 0 ? calculateGrade(percentage, gradingRules) : '-';
+    const status: 'PASS' | 'FAIL' | 'PENDING' =
+      enteredCount === 0 ? 'PENDING' : allPassed ? 'PASS' : 'FAIL';
+
+    return {
+      student,
+      subjectMarks,
+      rawResults,
+      totalObtained,
+      totalMax,
+      enteredCount,
+      percentage,
+      grade,
+      status,
+      rank: null as number | null,
+      attendance: attendanceMap.get(student.id) || { present: 0, workingDays: 0, percentage: 0 },
+    };
+  });
+
+  if (enableRanking) {
+    const rankable = rows
+      .filter((r) => r.enteredCount > 0 && r.totalMax > 0)
+      .sort((a, b) => b.percentage - a.percentage || b.totalObtained - a.totalObtained);
+    let currentRank = 0;
+    let lastKey = '';
+    rankable.forEach((row, idx) => {
+      const key = `${row.percentage}:${row.totalObtained}`;
+      if (key !== lastKey) {
+        currentRank = idx + 1;
+        lastKey = key;
+      }
+      row.rank = currentRank;
+    });
+  }
+
+  const evaluated = rows.filter((r) => r.enteredCount > 0);
+  const passCount = evaluated.filter((r) => r.status === 'PASS').length;
+  const failCount = evaluated.filter((r) => r.status === 'FAIL').length;
+  const pendingCount = rows.length - evaluated.length;
+  const avgPercentage =
+    evaluated.length > 0
+      ? Math.round((evaluated.reduce((s, r) => s + r.percentage, 0) / evaluated.length) * 100) / 100
+      : 0;
+
+  return {
+    exam,
+    subjects,
+    rows,
+    enableRanking,
+    summary: {
+      totalStudents: rows.length,
+      evaluatedCount: evaluated.length,
+      passCount,
+      failCount,
+      pendingCount,
+      passPercentage: evaluated.length > 0 ? Math.round((passCount / evaluated.length) * 10000) / 100 : 0,
+      averagePercentage: avgPercentage,
+    },
+  };
 }
 
 export async function getGradingRules(schoolId?: string) {

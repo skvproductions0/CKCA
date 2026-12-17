@@ -150,6 +150,8 @@ const api = {
     create: (data: unknown) => ipcRenderer.invoke('exams:create', data),
     update: (id: string, data: unknown) => ipcRenderer.invoke('exams:update', id, data),
     delete: (id: string) => ipcRenderer.invoke('exams:delete', id),
+    saveSchedule: (examId: string, schedule: unknown) => ipcRenderer.invoke('exams:schedule:save', examId, schedule),
+    getAdmitCards: (examId: string, sectionId?: string) => ipcRenderer.invoke('exams:admitCards', examId, sectionId),
   },
 
   results: {
@@ -160,6 +162,8 @@ const api = {
       ipcRenderer.invoke('results:student', studentId, examId),
     getRankings: (examId: string, sectionId?: string) =>
       ipcRenderer.invoke('results:rankings', examId, sectionId),
+    getSheet: (examId: string, sectionId?: string) =>
+      ipcRenderer.invoke('results:sheet', examId, sectionId),
   },
 
   grading: {
@@ -241,6 +245,32 @@ const api = {
     getUploadsPath: () => ipcRenderer.invoke('files:getUploadsPath'),
     open: (filePath: string) => ipcRenderer.invoke('files:open', filePath),
     readDataUrl: (filePath: string) => ipcRenderer.invoke('files:readDataUrl', filePath),
+  },
+
+  timetable: {
+    list: (filters?: { classId?: string; sectionId?: string; teacherId?: string }) =>
+      ipcRenderer.invoke('timetable:list', filters),
+    save: (data: unknown) => ipcRenderer.invoke('timetable:save', data),
+    delete: (id: string) => ipcRenderer.invoke('timetable:delete', id),
+  },
+
+  payroll: {
+    summary: (month: number, year: number) => ipcRenderer.invoke('payroll:summary', month, year),
+    pay: (data: unknown) => ipcRenderer.invoke('payroll:pay', data),
+    cancel: (id: string) => ipcRenderer.invoke('payroll:cancel', id),
+  },
+
+  expenses: {
+    list: (filters?: { category?: string; startDate?: string; endDate?: string; search?: string }) =>
+      ipcRenderer.invoke('expenses:list', filters),
+    create: (data: unknown) => ipcRenderer.invoke('expenses:create', data),
+    delete: (id: string) => ipcRenderer.invoke('expenses:delete', id),
+  },
+
+  promotions: {
+    preview: (sourceYearId: string, sourceClassId: string, sectionId?: string) =>
+      ipcRenderer.invoke('promotions:preview', sourceYearId, sourceClassId, sectionId),
+    execute: (data: unknown) => ipcRenderer.invoke('promotions:execute', data),
   },
 };
 
