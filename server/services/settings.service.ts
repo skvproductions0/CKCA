@@ -5,6 +5,7 @@ import { checkSchoolLimits, getEffectiveSchoolFeatures } from './feature.service
 import { scheduleLocalDataSync } from './localDataSync.service';
 import { recordAdmissionFeePayments, AdmissionFeeItemInput } from './fee.service';
 import { normalizePermissionsMap, parseUserPermissions } from '../../shared/permissions';
+import { assertValidDateOfBirth } from '../utils/dobValidation';
 
 export async function getSchoolSettings(schoolId?: string) {
   const db = getPrismaClient();
@@ -420,6 +421,10 @@ export async function createAdmissionWizard(data: Record<string, unknown>, userI
   const fee = (payload.fee as Record<string, unknown>) || {};
   const files = (payload.files as Array<Record<string, unknown>>) || [];
   const draft = Boolean(payload.draft);
+
+  if (details.dateOfBirth) {
+    assertValidDateOfBirth(details.dateOfBirth, 'student');
+  }
 
   const year = new Date().getFullYear();
   let counter = await db.admissionCounter.findFirst({

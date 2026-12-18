@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, Printer } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -8,13 +8,15 @@ import { PageHeader, LoadingSpinner, Badge, NameAvatar, TableCheckbox } from '..
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/Modal';
 import { formatDate, apiCall } from '../../utils/helpers';
+import { printAdmissionFormHTML } from '../../utils/pdf';
 
 export default function AdmissionsPage() {
-  const { academicYear } = useApp();
+  const { academicYear, schoolSettings } = useApp();
   const { can } = useAuth();
   const { success, error: showError } = useToast();
   const navigate = useNavigate();
   const [admissions, setAdmissions] = useState<Record<string, unknown>[]>([]);
+  const [classes, setClasses] = useState<{ id: string; name: string; sections: { id: string; name: string }[] }[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -29,8 +31,12 @@ export default function AdmissionsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const adm = await apiCall(() => window.api.admissions.list({ academicYearId: academicYear?.id }));
+      const [adm, clsList] = await Promise.all([
+        apiCall(() => window.api.admissions.list({ academicYearId: academicYear?.id })),
+        apiCall(() => window.api.classes.list()).catch(() => []),
+      ]);
       setAdmissions((adm as { admissions: Record<string, unknown>[] }).admissions);
+      setClasses((clsList as { id: string; name: string; sections: { id: string; name: string }[] }[]) || []);
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to load');
     } finally {
@@ -57,6 +63,73 @@ export default function AdmissionsPage() {
       loadData();
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to delete admission');
+    }
+  };
+
+  const handlePrintAdmission = async (a: Record<string, unknown>) => {
+    try {
+      let docs: Array<{ name?: string; type?: string; docLabel?: string }> = [];
+      let feeSummary: { totalAmount?: number; paidAmount?: number; dueAmount?: number; paymentMethod?: string | null } | null = null;
+      if (typeof a.metadata === 'string' && a.metadata.trim()) {
+        try {
+          const parsed = JSON.parse(a.metadata) as {
+            documents?: Array<{ name?: string; type?: string; docLabel?: string }>;
+            fee?: { totalAmount?: number; paidAmount?: number; dueAmount?: number; paymentMethod?: string | null };
+          };
+          if (Array.isArray(parsed.documents)) docs = parsed.documents;
+          if (parsed.fee) feeSummary = parsed.fee;
+        } catch {
+          // ignore invalid metadata JSON
+        }
+      }
+      const cls = classes.find((c) => c.id === a.classId);
+      const sec = cls?.sections.find((s) => s.id === a.sectionId);
+      const ay = a.academicYear as { name?: string } | undefined;
+
+      await printAdmissionFormHTML(
+        {
+          admissionNumber: a.admissionNumber as string | undefined,
+          status: a.status as string | undefined,
+          sessionName: ay?.name || academicYear?.name || null,
+          admissionDate: a.admissionDate as string | undefined,
+          name: a.name as string | undefined,
+          dateOfBirth: a.dateOfBirth as string | undefined,
+          gender: a.gender as string | undefined,
+          bloodGroup: a.bloodGroup as string | undefined,
+          aadhaarNumber: a.aadhaarNumber as string | undefined,
+          phone: a.phone as string | undefined,
+          email: a.email as string | undefined,
+          photoPath: a.photoPath as string | undefined,
+          className: cls?.name || null,
+          sectionName: sec?.name || null,
+          rollNumber: a.rollNumber as string | undefined,
+          previousSchool: a.previousSchool as string | undefined,
+          previousClass: a.previousClass as string | undefined,
+          tcNumber: a.tcNumber as string | undefined,
+          fatherName: a.fatherName as string | undefined,
+          fatherMobile: a.fatherMobile as string | undefined,
+          fatherOccupation: a.fatherOccupation as string | undefined,
+          fatherEmail: a.fatherEmail as string | undefined,
+          motherName: a.motherName as string | undefined,
+          motherMobile: a.motherMobile as string | undefined,
+          motherOccupation: a.motherOccupation as string | undefined,
+          motherEmail: a.motherEmail as string | undefined,
+          guardianName: a.guardianName as string | undefined,
+          guardianMobile: a.guardianMobile as string | undefined,
+          guardianEmail: a.guardianEmail as string | undefined,
+          guardianRelation: a.guardianRelation as string | undefined,
+          address: a.address as string | undefined,
+          city: a.city as string | undefined,
+          state: a.state as string | undefined,
+          pincode: a.pincode as string | undefined,
+          remarks: a.remarks as string | undefined,
+          documents: docs,
+          feeSummary,
+        },
+        schoolSettings as Record<string, string | boolean | null> | null
+      );
+    } catch {
+      showError('Failed to print admission form');
     }
   };
 
@@ -121,6 +194,14 @@ export default function AdmissionsPage() {
                   <td className="p-4 text-right">
                     <div className="flex justify-end items-center gap-2">
                       {a.status === 'PENDING' && can('admissions', 'update') && <Button size="sm" onClick={() => handleApprove(rowId)}>Approve</Button>}
+                      <button
+                        type="button"
+                        onClick={() => handlePrintAdmission(a)}
+                        className="p-1.5 rounded-lg text-ink-muted hover:text-primary hover:bg-surface-hover"
+                        title="Print Admission Form"
+                      >
+                        <Printer className="w-4 h-4" />
+                      </button>
                       {can('admissions', 'delete') && (
                         <button
                           type="button"

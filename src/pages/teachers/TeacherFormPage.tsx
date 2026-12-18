@@ -20,6 +20,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { DocumentPreviewModal } from '../../components/ui/DocumentPreviewModal';
+import { getDobBounds, validateDateOfBirth } from '../../utils/dobValidation';
 import {
   GENDER_OPTIONS,
   BLOOD_GROUPS,
@@ -276,6 +277,12 @@ export default function TeacherFormPage() {
       return;
     }
 
+    const dobError = validateDateOfBirth(form.dateOfBirth, 'teacher');
+    if (dobError) {
+      showError(dobError);
+      return;
+    }
+
     setLoading(true);
     try {
       const payload = {
@@ -412,7 +419,10 @@ export default function TeacherFormPage() {
               <Input
                 label="Date of Birth"
                 type="date"
+                min={getDobBounds('teacher').min}
+                max={getDobBounds('teacher').max}
                 value={form.dateOfBirth}
+                error={validateDateOfBirth(form.dateOfBirth, 'teacher') || undefined}
                 onChange={(e) => setForm((prev) => ({ ...prev, dateOfBirth: e.target.value }))}
               />
 

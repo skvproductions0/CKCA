@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { FileDown, Printer, FileCheck2 } from 'lucide-react';
+import { Printer, FileCheck2 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -7,7 +7,6 @@ import { Select } from '../ui/Select';
 import {
   CertificateType,
   StudentCertificateData,
-  generateStudentCertificatePDF,
   printStudentCertificateHTML,
 } from '../../utils/pdf';
 
@@ -42,7 +41,7 @@ export function StudentCertificateModal({
   const [leavingReason, setLeavingReason] = useState('Parent Request / Higher Studies');
   const [conduct, setConduct] = useState('Good');
   const [remarks, setRemarks] = useState('All school dues cleared.');
-  const [busy, setBusy] = useState<'pdf' | 'print' | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -71,27 +70,15 @@ export function StudentCertificateModal({
     photoPath: student.photoPath || null,
   });
 
-  const handleDownloadPdf = async () => {
-    setBusy('pdf');
-    try {
-      await generateStudentCertificatePDF(
-        buildPayload(),
-        schoolSettings as Record<string, string | boolean | null> | null
-      );
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const handlePrint = async () => {
-    setBusy('print');
+    setBusy(true);
     try {
       await printStudentCertificateHTML(
         buildPayload(),
         schoolSettings as Record<string, string | boolean | null> | null
       );
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
@@ -167,10 +154,7 @@ export function StudentCertificateModal({
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="secondary" loading={busy === 'pdf'} disabled={busy !== null} onClick={handleDownloadPdf}>
-            <FileDown className="w-4 h-4" /> Download PDF
-          </Button>
-          <Button loading={busy === 'print'} disabled={busy !== null} onClick={handlePrint}>
+          <Button loading={busy} disabled={busy} onClick={handlePrint}>
             <Printer className="w-4 h-4" /> Print Certificate
           </Button>
         </div>

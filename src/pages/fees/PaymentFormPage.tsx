@@ -6,7 +6,6 @@ import { z } from 'zod';
 import {
   ArrowLeft,
   Printer,
-  Download,
   Search,
   CheckCircle2,
   User,
@@ -22,7 +21,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { formatCurrency, PAYMENT_METHODS, apiCall, getLocalFileUrl } from '../../utils/helpers';
-import { generateReceiptPDF, printReceiptHTML } from '../../utils/pdf';
+import { printReceiptHTML } from '../../utils/pdf';
 
 const paymentSchema = z.object({
   studentId: z.string().min(1, 'Please select a student'),
@@ -201,7 +200,6 @@ export default function PaymentFormPage() {
       ...lastPayment,
       student: selectedStudent || lastPayment.student,
     };
-    await generateReceiptPDF(paymentData, schoolSettings as Record<string, string>);
     await printReceiptHTML(paymentData, schoolSettings as Record<string, string>);
   };
 
@@ -559,14 +557,9 @@ export default function PaymentFormPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <Button variant="secondary" size="sm" onClick={handlePrintReceipt} className="w-full">
-                  <Printer className="w-4 h-4 mr-1" /> Print
-                </Button>
-                <Button variant="secondary" size="sm" onClick={handlePrintReceipt} className="w-full">
-                  <Download className="w-4 h-4 mr-1" /> PDF
-                </Button>
-              </div>
+              <Button variant="secondary" size="sm" onClick={handlePrintReceipt} className="w-full">
+                <Printer className="w-4 h-4 mr-1" /> Print Receipt
+              </Button>
 
               <div className="mt-3 pt-3 border-t border-subtle flex flex-col gap-2">
                 {selectedStudentId && (

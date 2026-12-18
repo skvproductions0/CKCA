@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { FileDown, Printer, Save, CalendarClock, Ticket } from 'lucide-react';
+import { Printer, Save, CalendarClock, Ticket } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -9,7 +9,6 @@ import { apiCall } from '../../utils/helpers';
 import {
   AdmitCardScheduleItem,
   AdmitCardStudent,
-  generateAdmitCardsPDF,
   printAdmitCardsHTML,
 } from '../../utils/pdf';
 
@@ -29,7 +28,7 @@ export function AdmitCardModal({
   const { success, error: showError } = useToast();
   const [loading, setLoading] = useState(false);
   const [savingSched, setSavingSched] = useState(false);
-  const [busy, setBusy] = useState<'pdf' | 'print' | null>(null);
+  const [busy, setBusy] = useState(false);
   const [examName, setExamName] = useState('');
   const [sessionName, setSessionName] = useState('');
   const [schedule, setSchedule] = useState<AdmitCardScheduleItem[]>([]);
@@ -100,24 +99,8 @@ export function AdmitCardModal({
     }
   };
 
-  const handleDownloadPdf = async () => {
-    setBusy('pdf');
-    try {
-      await generateAdmitCardsPDF(
-        examName,
-        sessionName,
-        schedule,
-        students,
-        schoolSettings as Record<string, string | boolean | null> | null
-      );
-      success('Admit Cards PDF downloaded');
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const handlePrint = async () => {
-    setBusy('print');
+    setBusy(true);
     try {
       await printAdmitCardsHTML(
         examName,
@@ -127,7 +110,7 @@ export function AdmitCardModal({
         schoolSettings as Record<string, string | boolean | null> | null
       );
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
@@ -162,17 +145,8 @@ export function AdmitCardModal({
             <div className="flex items-center gap-2">
               <Button
                 size="sm"
-                variant="secondary"
-                loading={busy === 'pdf'}
-                disabled={students.length === 0 || busy !== null}
-                onClick={handleDownloadPdf}
-              >
-                <FileDown className="w-4 h-4" /> Download PDF
-              </Button>
-              <Button
-                size="sm"
-                loading={busy === 'print'}
-                disabled={students.length === 0 || busy !== null}
+                loading={busy}
+                disabled={students.length === 0 || busy}
                 onClick={handlePrint}
               >
                 <Printer className="w-4 h-4" /> Print Admit Cards

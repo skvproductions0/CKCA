@@ -4,6 +4,7 @@ import { calculateGrade, calculatePercentage, getErrorMessage } from '../utils/h
 import { assertSessionWritable } from './session.service';
 import { deleteManagedUploadFile } from './file.service';
 import { scheduleLocalDataSync } from './localDataSync.service';
+import { assertValidDateOfBirth } from '../utils/dobValidation';
 
 export async function getClasses(schoolId?: string) {
   const db = getPrismaClient();
@@ -292,7 +293,12 @@ export async function createTeacher(data: Record<string, unknown>, userId: strin
       photoPath: data.photoPath ? String(data.photoPath) : null,
       salaryPaise: typeof data.salaryPaise === 'number' ? data.salaryPaise : 0,
       status: data.status ? String(data.status) : 'ACTIVE',
-      dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth as string | Date) : null,
+      dateOfBirth: data.dateOfBirth
+        ? (() => {
+            assertValidDateOfBirth(data.dateOfBirth, 'teacher');
+            return new Date(data.dateOfBirth as string | Date);
+          })()
+        : null,
       joiningDate: data.joiningDate ? new Date(data.joiningDate as string | Date) : null,
     };
 
@@ -358,7 +364,12 @@ export async function updateTeacher(id: string, data: Record<string, unknown>, u
     if (data.salaryPaise !== undefined) cleanData.salaryPaise = typeof data.salaryPaise === 'number' ? data.salaryPaise : 0;
     if (data.status !== undefined) cleanData.status = String(data.status);
     if (data.dateOfBirth !== undefined) {
-      cleanData.dateOfBirth = data.dateOfBirth ? new Date(data.dateOfBirth as string | Date) : null;
+      if (data.dateOfBirth) {
+        assertValidDateOfBirth(data.dateOfBirth, 'teacher');
+        cleanData.dateOfBirth = new Date(data.dateOfBirth as string | Date);
+      } else {
+        cleanData.dateOfBirth = null;
+      }
     }
     if (data.joiningDate !== undefined) {
       cleanData.joiningDate = data.joiningDate ? new Date(data.joiningDate as string | Date) : null;

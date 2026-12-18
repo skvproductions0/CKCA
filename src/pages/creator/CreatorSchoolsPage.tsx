@@ -27,6 +27,7 @@ import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { apiCall, cn, getLocalFileUrl } from '../../utils/helpers';
 import { SchoolRecord } from '../../types';
+import { DatePicker } from '../../components/ui/DatePicker';
 
 export default function CreatorSchoolsPage() {
   const { enterSchool } = useAuth();
@@ -1085,11 +1086,11 @@ function SchoolFormModal({ isOpen, initialData, onClose, onSuccess, onAssetUploa
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">Licence Expiry Date</label>
-                <input
-                  type="date"
+                <DatePicker
+                  accent="amber"
                   value={formData.licenseExpiresAt}
                   onChange={(e) => setFormData({ ...formData, licenseExpiresAt: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border-slate-800 text-sm text-white focus:border-amber-500"
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
                   Users receive a warning 30 days before expiry and are locked out after expiry.

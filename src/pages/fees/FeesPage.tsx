@@ -8,8 +8,8 @@ import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Modal, ConfirmDialog } from '../../components/ui/Modal';
 import { formatCurrency, apiCall } from '../../utils/helpers';
-import { generateUnpaidStudentsPDF, printUnpaidStudentsReport, UnpaidClassGroupPDF } from '../../utils/pdf';
-import { CreditCard, TrendingUp, AlertTriangle, BarChart3, Plus, Edit, Trash2, Wallet, Search, Printer, FileDown } from 'lucide-react';
+import { printUnpaidStudentsReport, UnpaidClassGroupPDF } from '../../utils/pdf';
+import { CreditCard, TrendingUp, AlertTriangle, BarChart3, Plus, Edit, Trash2, Wallet, Search, Printer } from 'lucide-react';
 
 interface CategoryItem {
   id: string;
@@ -257,7 +257,7 @@ export default function FeesPage() {
 
   const hasPendingFilters = Boolean(pendingSearch || pendingClassId || pendingSectionId || pendingDueMode !== 'all');
 
-  const handleExportPending = async (mode: 'print' | 'pdf') => {
+  const handlePrintPending = () => {
     if (filteredPending.length === 0) return;
     const classOrderMap = new Map<string, number>();
     classes.forEach((c, idx) => classOrderMap.set(c.id, c.numericOrder ?? idx + 1));
@@ -318,11 +318,7 @@ export default function FeesPage() {
           : 'All Pending Dues';
     const subtitle = `Session: ${academicYear?.name || 'All'} | ${clsLabel} | ${dueLabel}`;
 
-    if (mode === 'pdf') {
-      await generateUnpaidStudentsPDF(groups, schoolSettings, subtitle, 'Class-wise Pending Fees Report');
-    } else {
-      printUnpaidStudentsReport(groups, schoolSettings, subtitle, 'Class-wise Pending Fees Report');
-    }
+    printUnpaidStudentsReport(groups, schoolSettings, subtitle, 'Class-wise Pending Fees Report');
   };
 
   if (loading) return <LoadingSpinner />;
@@ -415,11 +411,8 @@ export default function FeesPage() {
             </div>
             {filteredPending.length > 0 && (
               <div className="flex items-center gap-2">
-                <Button size="sm" variant="secondary" onClick={() => handleExportPending('print')}>
+                <Button size="sm" variant="secondary" onClick={handlePrintPending}>
                   <Printer className="w-3.5 h-3.5 text-primary" /> Print
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => handleExportPending('pdf')}>
-                  <FileDown className="w-3.5 h-3.5 text-primary" /> PDF
                 </Button>
               </div>
             )}

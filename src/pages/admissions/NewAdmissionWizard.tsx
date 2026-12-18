@@ -18,6 +18,7 @@ import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Modal } from '../../components/ui/Modal';
 import { GENDER_OPTIONS, BLOOD_GROUPS, PAYMENT_METHODS, apiCall } from '../../utils/helpers';
+import { getDobBounds, validateDateOfBirth } from '../../utils/dobValidation';
 
 interface WizardProps {
   onClose: () => void;
@@ -247,6 +248,12 @@ export default function NewAdmissionWizard({ onClose, onSuccess }: WizardProps) 
       return;
     }
 
+    const dobError = validateDateOfBirth(form.dateOfBirth, 'student');
+    if (dobError) {
+      showError(dobError);
+      return;
+    }
+
     setLoading(true);
     try {
       const sanitizeStr = (val?: string) => (val && val.trim() ? val.trim() : '');
@@ -401,7 +408,10 @@ export default function NewAdmissionWizard({ onClose, onSuccess }: WizardProps) 
               <Input
                 label="Date of Birth"
                 type="date"
+                min={getDobBounds('student').min}
+                max={getDobBounds('student').max}
                 value={form.dateOfBirth}
+                error={validateDateOfBirth(form.dateOfBirth, 'student') || undefined}
                 onChange={(e) => setForm((prev) => ({ ...prev, dateOfBirth: e.target.value }))}
               />
 

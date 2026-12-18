@@ -10,7 +10,7 @@ import { Modal, TypeConfirmDialog } from '../../components/ui/Modal';
 import { StudentIdCardModal } from '../../components/students/StudentIdCardModal';
 import { StudentCertificateModal } from '../../components/students/StudentCertificateModal';
 import { formatCurrency, formatDate, formatDateTime, apiCall, getLocalFileUrl } from '../../utils/helpers';
-import { generateReceiptPDF, generateReportCardPDF, printReceiptHTML, StudentIDCardData } from '../../utils/pdf';
+import { generateReportCardPDF, printReceiptHTML, printAdmissionFormHTML, StudentIDCardData } from '../../utils/pdf';
 
 const tabs = [
   { id: 'overview', label: 'Overview', icon: User },
@@ -110,10 +110,9 @@ export default function StudentProfilePage() {
           section: sec,
         },
       };
-      await generateReceiptPDF(paymentData, schoolSettings as Record<string, string>);
       await printReceiptHTML(paymentData, schoolSettings as Record<string, string>);
     } catch (err) {
-      showError('Failed to generate receipt PDF');
+      showError('Failed to print receipt');
     }
   };
 
@@ -276,6 +275,60 @@ export default function StudentProfilePage() {
   const studentName = s.name as string;
   const photoUrl = s.photoPath as string | undefined;
 
+  const handlePrintAdmissionForm = async () => {
+    try {
+      const ay = s.academicYear as { name?: string } | undefined;
+      await printAdmissionFormHTML(
+        {
+          admissionNumber: s.admissionNumber as string | undefined,
+          studentId: s.studentId as string | undefined,
+          status: s.status as string | undefined,
+          sessionName: ay?.name || academicYear?.name || null,
+          admissionDate: s.admissionDate as string | undefined,
+          name: s.name as string | undefined,
+          dateOfBirth: s.dateOfBirth as string | undefined,
+          gender: s.gender as string | undefined,
+          bloodGroup: s.bloodGroup as string | undefined,
+          aadhaarNumber: s.aadhaarNumber as string | undefined,
+          phone: s.phone as string | undefined,
+          email: s.email as string | undefined,
+          emergencyContact: s.emergencyContact as string | undefined,
+          photoPath: s.photoPath as string | undefined,
+          className: cls?.name || null,
+          sectionName: sec?.name || null,
+          rollNumber: s.rollNumber as string | undefined,
+          previousSchool: s.previousSchool as string | undefined,
+          previousClass: s.previousClass as string | undefined,
+          tcNumber: s.tcNumber as string | undefined,
+          fatherName: s.fatherName as string | undefined,
+          fatherMobile: s.fatherMobile as string | undefined,
+          fatherOccupation: s.fatherOccupation as string | undefined,
+          fatherEmail: s.fatherEmail as string | undefined,
+          motherName: s.motherName as string | undefined,
+          motherMobile: s.motherMobile as string | undefined,
+          motherOccupation: s.motherOccupation as string | undefined,
+          motherEmail: s.motherEmail as string | undefined,
+          guardianName: s.guardianName as string | undefined,
+          guardianMobile: s.guardianMobile as string | undefined,
+          guardianEmail: s.guardianEmail as string | undefined,
+          guardianRelation: s.guardianRelation as string | undefined,
+          address: s.address as string | undefined,
+          city: s.city as string | undefined,
+          state: s.state as string | undefined,
+          pincode: s.pincode as string | undefined,
+          remarks: s.remarks as string | undefined,
+          documents: documents.map((d) => ({
+            name: d.name as string | undefined,
+            type: d.type as string | undefined,
+          })),
+        },
+        schoolSettings as Record<string, string | boolean | null> | null
+      );
+    } catch {
+      showError('Failed to print admission form');
+    }
+  };
+
   return (
     <div>
       <div className="flex items-center gap-3 mb-6">
@@ -323,6 +376,10 @@ export default function StudentProfilePage() {
             <Button variant="secondary" className="w-full" onClick={() => setShowCertModal(true)}>
               <FileCheck2 className="w-4 h-4 mr-1.5" />
               TC / Certificates
+            </Button>
+            <Button variant="secondary" className="w-full" onClick={handlePrintAdmissionForm}>
+              <Printer className="w-4 h-4 mr-1.5" />
+              Print Admission Form
             </Button>
           </div>
         </div>

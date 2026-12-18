@@ -13,6 +13,7 @@ import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, EmptyState } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { Select } from '../../components/ui/Select';
+import { DatePicker } from '../../components/ui/DatePicker';
 import { apiCall, getLocalFileUrl, formatDate } from '../../utils/helpers';
 
 type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LEAVE';
@@ -221,14 +222,10 @@ export default function AttendancePage() {
                 Today
               </button>
             </div>
-            <div className="relative">
-              <input
-                type="date"
-                className="input w-full"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </div>
+            <DatePicker
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
           </div>
 
           {/* Bulk Action Buttons */}

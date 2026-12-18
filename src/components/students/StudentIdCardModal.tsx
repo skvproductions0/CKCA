@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { FileDown, Printer, User } from 'lucide-react';
+import { Printer, User } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { formatDate, getLocalFileUrl } from '../../utils/helpers';
 import {
   StudentIDCardData,
-  generateStudentIDCardsPDF,
   printStudentIDCardsHTML,
   getReceiptBranding,
 } from '../../utils/pdf';
@@ -25,28 +24,15 @@ export function StudentIdCardModal({
   schoolSettings,
   sessionName,
 }: StudentIdCardModalProps) {
-  const [busy, setBusy] = useState<'pdf' | 'print' | null>(null);
+  const [busy, setBusy] = useState(false);
   const branding = getReceiptBranding(
     schoolSettings as Record<string, string | boolean | null> | null
   );
   const logoUrl = getLocalFileUrl(schoolSettings?.logoPath as string | undefined);
   const sigUrl = getLocalFileUrl(schoolSettings?.signaturePath as string | undefined);
 
-  const handleDownloadPdf = async () => {
-    setBusy('pdf');
-    try {
-      await generateStudentIDCardsPDF(
-        students,
-        schoolSettings as Record<string, string | boolean | null> | null,
-        sessionName
-      );
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const handlePrint = async () => {
-    setBusy('print');
+    setBusy(true);
     try {
       await printStudentIDCardsHTML(
         students,
@@ -54,7 +40,7 @@ export function StudentIdCardModal({
         sessionName
       );
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
@@ -74,17 +60,8 @@ export function StudentIdCardModal({
           <div className="flex items-center gap-2">
             <Button
               size="sm"
-              variant="secondary"
-              loading={busy === 'pdf'}
-              disabled={students.length === 0 || busy !== null}
-              onClick={handleDownloadPdf}
-            >
-              <FileDown className="w-4 h-4" /> Download PDF
-            </Button>
-            <Button
-              size="sm"
-              loading={busy === 'print'}
-              disabled={students.length === 0 || busy !== null}
+              loading={busy}
+              disabled={students.length === 0 || busy}
               onClick={handlePrint}
             >
               <Printer className="w-4 h-4" /> Print ID Card{students.length > 1 ? 's' : ''}

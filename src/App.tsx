@@ -2,6 +2,7 @@ import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider } from './context/AppContext';
 import { ToastProvider } from './context/ToastContext';
+import { GlobalSelectEnhancer } from './components/ui/GlobalSelectEnhancer';
 import { MainLayout } from './components/layout/MainLayout';
 import { CreatorLayout } from './components/layout/CreatorLayout';
 import { ProtectedRoute, CreatorRoute, PublicRoute } from './components/layout/ProtectedRoute';
@@ -58,6 +59,7 @@ export default function App() {
       <AuthProvider>
         <AppProvider>
           <ToastProvider>
+            <GlobalSelectEnhancer />
             <Routes>
               {/* Public Route */}
               <Route element={<PublicRoute />}>

@@ -2633,6 +2633,456 @@ export async function generateSalarySlipPDF(
   doc.save(`salary-slip-${slip.employeeId}-${slip.monthName.toLowerCase()}-${slip.year}.pdf`);
 }
 
+export interface AdmissionFormPrintData {
+  admissionNumber?: string | null;
+  studentId?: string | null;
+  status?: string | null;
+  sessionName?: string | null;
+  admissionDate?: string | Date | null;
+  name?: string | null;
+  dateOfBirth?: string | Date | null;
+  gender?: string | null;
+  bloodGroup?: string | null;
+  aadhaarNumber?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  emergencyContact?: string | null;
+  photoPath?: string | null;
+  className?: string | null;
+  sectionName?: string | null;
+  rollNumber?: string | null;
+  previousSchool?: string | null;
+  previousClass?: string | null;
+  tcNumber?: string | null;
+  fatherName?: string | null;
+  fatherMobile?: string | null;
+  fatherOccupation?: string | null;
+  fatherEmail?: string | null;
+  motherName?: string | null;
+  motherMobile?: string | null;
+  motherOccupation?: string | null;
+  motherEmail?: string | null;
+  guardianName?: string | null;
+  guardianMobile?: string | null;
+  guardianEmail?: string | null;
+  guardianRelation?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  remarks?: string | null;
+  documents?: Array<{ name?: string; type?: string; docLabel?: string }>;
+  feeSummary?: {
+    totalAmount?: number;
+    paidAmount?: number;
+    dueAmount?: number;
+    paymentMethod?: string | null;
+  } | null;
+}
+
+export async function printAdmissionFormHTML(
+  data: AdmissionFormPrintData,
+  settings: Record<string, string | boolean | null> | null
+) {
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const signatureDataUrl = await loadImageDataUrl(settings?.signaturePath as string | undefined);
+  const stuPhoto = await loadImageDataUrl(data.photoPath || undefined);
+
+  const textVal = (val?: string | number | null) => {
+    const s = val !== null && val !== undefined ? String(val).trim() : '';
+    return s ? escapeHtml(s) : '';
+  };
+
+  const metaValHtml = (val?: string | number | null) => {
+    const s = val !== null && val !== undefined ? String(val).trim() : '';
+    return s
+      ? `<div class="meta-val">${escapeHtml(s)}</div>`
+      : `<div class="meta-dotted">&nbsp;</div>`;
+  };
+
+  const fmtDate = (val?: string | Date | null, placeholder = '') => {
+    if (!val) return placeholder ? `<span class="ph">${escapeHtml(placeholder)}</span>` : '';
+    return escapeHtml(formatDate(val instanceof Date ? val.toISOString() : val));
+  };
+
+  const digitBoxes = (raw?: string | null, count = 10, groupEvery = 0) => {
+    const digits = raw ? String(raw).replace(/\D/g, '').slice(0, count) : '';
+    let html = '<div class="digit-row">';
+    for (let i = 0; i < count; i++) {
+      if (groupEvery > 0 && i > 0 && i % groupEvery === 0) {
+        html += '<span class="digit-gap"></span>';
+      }
+      const ch = digits[i] || '';
+      html += `<span class="digit-box">${ch ? escapeHtml(ch) : '&nbsp;'}</span>`;
+    }
+    html += '</div>';
+    return html;
+  };
+
+  const genderUpper = String(data.gender || '').trim().toUpperCase();
+  const genderBox = (label: string, key: string) => {
+    const checked = genderUpper === key;
+    return `<span class="chk-item"><span class="chk-box${checked ? ' checked' : ''}">${checked ? '&#10003;' : ''}</span>${label}</span>`;
+  };
+
+  const clsText = data.className
+    ? `Class ${String(data.className).replace(/^(class\s+)+/i, '')}`
+    : '';
+  const classSection = clsText
+    ? data.sectionName
+      ? `${clsText} - ${data.sectionName}`
+      : clsText
+    : '';
+
+  // Match submitted documents against standard 5-item checklist + include any extras
+  const docs = (data.documents || []).filter((d) => d && (d.name || d.docLabel || d.type));
+  const standardChecklist = [
+    { key: 'AADHAAR', label: 'Aadhaar Card', match: (s: string) => /aadhaar|aadhar/i.test(s) },
+    { key: 'BIRTH', label: 'Birth Certificate', match: (s: string) => /birth/i.test(s) },
+    { key: 'TC', label: 'Transfer Certificate (TC)', match: (s: string) => /\btc\b|transfer/i.test(s) },
+    { key: 'MARKSHEET', label: 'Previous Marksheet', match: (s: string) => /marksheet|result|report/i.test(s) },
+    { key: 'PHOTO', label: 'Passport Photos', match: (s: string) => /photo/i.test(s) },
+  ];
+
+  const docText = (d: { name?: string; type?: string; docLabel?: string }) =>
+    `${d.type || ''} ${d.docLabel || ''} ${d.name || ''}`;
+
+  const matchedIndexes = new Set<number>();
+  const stdItemsHtml = standardChecklist
+    .map((item) => {
+      let checked = false;
+      docs.forEach((d, idx) => {
+        if (item.match(docText(d))) {
+          checked = true;
+          matchedIndexes.add(idx);
+        }
+      });
+      return `<span class="chk-item"><span class="chk-box${checked ? ' checked' : ''}">${checked ? '&#10003;' : ''}</span>${item.label}</span>`;
+    })
+    .join('');
+
+  const extraDocsHtml = docs
+    .filter((_, idx) => !matchedIndexes.has(idx))
+    .map(
+      (d) =>
+        `<span class="chk-item"><span class="chk-box checked">&#10003;</span>${escapeHtml(d.docLabel || d.name || d.type || 'Other Document')}</span>`
+    )
+    .join('');
+
+  const hasGuardian = Boolean(
+    data.guardianName || data.guardianMobile || data.guardianEmail || data.guardianRelation
+  );
+  const fee = data.feeSummary;
+  const hasFee = Boolean(
+    fee && (Number(fee.totalAmount || 0) > 0 || Number(fee.paidAmount || 0) > 0)
+  );
+  const money = (n?: number) =>
+    `&#8377;${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+  const phoneDisplay = branding.phone
+    ? escapeHtml(branding.phone)
+    : '<span class="hdr-blank">&nbsp;</span>';
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Admission Form${data.name ? ` - ${escapeHtml(data.name)}` : ''}</title>
+  <style>
+    @page { size: A4 portrait; margin: 7mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; color: #1e293b; font-size: 10px; line-height: 1.3; background: #fff; }
+    .outer { border: 2px solid #a61c1c; padding: 3px; min-height: 282mm; display: flex; }
+    .inner { border: 0.9px solid #a61c1c; padding: 13px 16px 10px; flex: 1; display: flex; flex-direction: column; }
+
+    /* Header */
+    .hdr { display: flex; align-items: center; gap: 14px; padding-bottom: 10px; }
+    .logo { width: 72px; height: 72px; object-fit: contain; flex-shrink: 0; }
+    .hdr-text { flex: 1; text-align: center; }
+    h1 { margin: 0; color: #a61c1c; font-size: 23px; font-weight: 800; letter-spacing: 0.5px; line-height: 1.15; }
+    .loc { color: #15803d; font-weight: 800; font-size: 11px; margin: 3px 0 2px; letter-spacing: 0.3px; }
+    .addr { color: #475569; font-size: 9.5px; line-height: 1.4; }
+    .hdr-blank { display: inline-block; width: 105px; border-bottom: 1px solid #94a3b8; vertical-align: middle; margin-left: 2px; }
+
+    /* Title Banner */
+    .banner { background: #a61c1c; color: #fff; text-align: center; font-weight: 800; font-size: 12.5px; padding: 7px 12px; border-radius: 5px; margin: 2px 0 11px; letter-spacing: 0.6px; text-transform: uppercase; }
+
+    /* 4 Meta Boxes */
+    .meta-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-bottom: 12px; }
+    .meta-box { border: 1px solid #cbd5e1; background: #f1f5f9; border-radius: 6px; padding: 6px 10px 7px; min-height: 44px; display: flex; flex-direction: column; justify-content: space-between; }
+    .meta-label { font-size: 8px; text-transform: uppercase; color: #475569; font-weight: 700; letter-spacing: 0.4px; }
+    .meta-val { font-size: 11px; font-weight: 800; color: #0f172a; margin-top: 4px; }
+    .meta-dotted { border-bottom: 1px dotted #94a3b8; height: 14px; margin-top: 3px; }
+
+    /* Section Header */
+    .sec { margin-bottom: 10px; }
+    .sec-title { display: flex; align-items: center; gap: 7px; color: #a61c1c; font-weight: 800; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.4px; padding: 4px 8px; background: #fcf7f7; border-left: 3.5px solid #a61c1c; margin-bottom: 6px; }
+
+    /* Student Grid + Photo Box */
+    .student-top { display: flex; gap: 10px; align-items: stretch; }
+    .student-top table { flex: 1; }
+    .photo-box { width: 114px; min-height: 132px; border: 1.5px dashed #94a3b8; border-radius: 5px; background: #f8fafc; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; text-align: center; color: #64748b; font-size: 9px; font-weight: 600; position: relative; }
+    .photo-box img { width: 100%; height: 100%; object-fit: cover; border-radius: 3px; }
+    .photo-hint { font-size: 7.5px; color: #94a3b8; position: absolute; bottom: 7px; }
+
+    /* Form Tables */
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th, td { border: 1px solid #cbd5e1; padding: 6.5px 8px; text-align: left; vertical-align: middle; height: 27px; }
+    th { background: #f1f5f9; font-weight: 700; color: #1e293b; font-size: 9.2px; }
+    td { background: #fff; font-weight: 600; color: #0f172a; font-size: 9.8px; word-break: break-word; }
+    .w-lbl-s { width: 18%; }
+    .w-val-s { width: 28%; }
+    .w-lbl-r { width: 17%; }
+    .w-val-r { width: 37%; }
+    .w-lbl-p { width: 17%; }
+    .w-val-p { width: 33%; }
+    .ph { color: #94a3b8; font-weight: 500; font-size: 9px; letter-spacing: 0.4px; }
+
+    /* Individual Digit Boxes */
+    .digit-row { display: inline-flex; align-items: center; gap: 1.5px; }
+    .digit-box { display: inline-flex; align-items: center; justify-content: center; width: 11.5px; height: 14px; border: 1px solid #94a3b8; background: #fff; font-size: 8.8px; font-weight: 700; color: #0f172a; line-height: 1; flex-shrink: 0; }
+    .digit-gap { width: 3px; display: inline-block; }
+
+    /* Inline Checkboxes */
+    .chk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+    .chk-item { display: inline-flex; align-items: center; gap: 4.5px; font-size: 9.4px; font-weight: 600; color: #1e293b; white-space: nowrap; }
+    .chk-box { display: inline-flex; align-items: center; justify-content: center; width: 11px; height: 11px; border: 1px solid #475569; border-radius: 1.5px; background: #fff; font-size: 8.5px; line-height: 1; font-weight: 800; color: #fff; flex-shrink: 0; }
+    .chk-box.checked { background: #a61c1c; border-color: #a61c1c; }
+
+    /* Address ruling */
+    .addr-cell { height: 42px; vertical-align: top; }
+    .addr-line { border-bottom: 1px solid #e2e8f0; height: 16px; margin-top: 2px; }
+
+    /* Documents & Remarks boxes */
+    .docs-wrap { border: 1px solid #cbd5e1; border-radius: 3px; padding: 9px 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 7px 14px; background: #fff; }
+    .remarks-box { border: 1px solid #cbd5e1; border-radius: 3px; padding: 8px 10px; min-height: 62px; background: #fff; }
+    .remarks-text { font-size: 9.8px; font-weight: 600; color: #0f172a; margin-bottom: 4px; }
+    .rule-line { border-bottom: 1px solid #e2e8f0; height: 19px; }
+
+    /* Optional Fee Strip */
+    .fee-strip { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid #cbd5e1; border-radius: 3px; overflow: hidden; }
+    .fee-cell { padding: 5px 9px; border-right: 1px solid #cbd5e1; background: #fff; }
+    .fee-cell:last-child { border-right: none; }
+
+    /* Declaration & Signatures */
+    .declaration { margin-top: auto; padding-top: 10px; }
+    .decl-text { font-size: 9px; color: #475569; font-style: italic; line-height: 1.45; border-top: 1px solid #e2e8f0; padding-top: 7px; margin-bottom: 34px; }
+    .sigs { display: flex; justify-content: space-between; gap: 28px; font-size: 9.8px; font-weight: 700; color: #0f172a; }
+    .sig-item { flex: 1; text-align: center; border-top: 1.2px solid #0f172a; padding-top: 5px; position: relative; }
+    .sig-img { position: absolute; left: 50%; transform: translateX(-50%); bottom: 20px; height: 26px; object-fit: contain; }
+    .footer-note { text-align: center; font-size: 8.2px; color: #64748b; margin-top: 10px; }
+    .footer-line { display: inline-block; width: 62px; border-bottom: 1px solid #94a3b8; vertical-align: middle; margin: 0 3px; }
+  </style>
+</head>
+<body>
+  <div class="outer"><div class="inner">
+    <div class="hdr">
+      ${logoDataUrl ? `<img class="logo" src="${logoDataUrl}" />` : ''}
+      <div class="hdr-text">
+        <h1>${escapeHtml(branding.schoolName)}</h1>
+        <div class="loc">${escapeHtml(branding.locationLine)}</div>
+        <div class="addr">${escapeHtml(branding.addressLine)}</div>
+        <div class="addr">UDISE Code: ${escapeHtml(branding.udiseCode)} &nbsp;|&nbsp; Mob: ${phoneDisplay}</div>
+      </div>
+    </div>
+
+    <div class="banner">
+      Student Admission / Registration Form${data.sessionName ? `&nbsp; (${escapeHtml(data.sessionName)})` : ''}
+    </div>
+
+    <div class="meta-strip">
+      <div class="meta-box">
+        <div class="meta-label">Admission No.</div>
+        ${metaValHtml(data.admissionNumber)}
+      </div>
+      <div class="meta-box">
+        <div class="meta-label">Student ID</div>
+        ${metaValHtml(data.studentId)}
+      </div>
+      <div class="meta-box">
+        <div class="meta-label">Admission Date</div>
+        ${data.admissionDate ? `<div class="meta-val">${escapeHtml(formatDate(data.admissionDate instanceof Date ? data.admissionDate.toISOString() : data.admissionDate))}</div>` : '<div class="meta-dotted">&nbsp;</div>'}
+      </div>
+      <div class="meta-box">
+        <div class="meta-label">Status</div>
+        ${metaValHtml(data.status || 'NEW ADMISSION')}
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">1. Student Details</div>
+      <div class="student-top">
+        <table>
+          <tbody>
+            <tr>
+              <th class="w-lbl-s">Full Name</th>
+              <td colspan="3" style="font-size:10.5px;font-weight:700;">${textVal(data.name)}</td>
+            </tr>
+            <tr>
+              <th class="w-lbl-s">Date of Birth</th>
+              <td class="w-val-s">${fmtDate(data.dateOfBirth, 'DD / MM / YYYY')}</td>
+              <th class="w-lbl-r">Gender</th>
+              <td class="w-val-r"><div class="chk-row" style="gap:10px;">${genderBox('Male', 'MALE')}${genderBox('Female', 'FEMALE')}${genderBox('Other', 'OTHER')}</div></td>
+            </tr>
+            <tr>
+              <th class="w-lbl-s">Blood Group</th>
+              <td class="w-val-s">${textVal(data.bloodGroup)}</td>
+              <th class="w-lbl-r">Aadhaar No.</th>
+              <td class="w-val-r">${digitBoxes(data.aadhaarNumber, 12, 0)}</td>
+            </tr>
+            <tr>
+              <th class="w-lbl-s">Primary Phone</th>
+              <td class="w-val-s">${digitBoxes(data.phone, 10, 0)}</td>
+              <th class="w-lbl-r">Emergency No.</th>
+              <td class="w-val-r">${digitBoxes(data.emergencyContact, 10, 0)}</td>
+            </tr>
+            <tr>
+              <th class="w-lbl-s">Email</th>
+              <td colspan="3">${textVal(data.email)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="photo-box">
+          ${
+            stuPhoto
+              ? `<img src="${stuPhoto}" />`
+              : `Affix Passport<br/>Size Photo<span class="photo-hint">(35 x 45 mm)</span>`
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">2. Parent &amp; Guardian Details</div>
+      <table>
+        <tbody>
+          <tr>
+            <th class="w-lbl-p">Father's Name</th>
+            <td class="w-val-p">${textVal(data.fatherName)}</td>
+            <th class="w-lbl-p">Father's Mobile</th>
+            <td class="w-val-p">${digitBoxes(data.fatherMobile, 10, 0)}</td>
+          </tr>
+          <tr>
+            <th class="w-lbl-p">Father's Occupation</th>
+            <td class="w-val-p">${textVal(data.fatherOccupation)}</td>
+            <th class="w-lbl-p">Father's Email</th>
+            <td class="w-val-p">${textVal(data.fatherEmail)}</td>
+          </tr>
+          <tr>
+            <th class="w-lbl-p">Mother's Name</th>
+            <td class="w-val-p">${textVal(data.motherName)}</td>
+            <th class="w-lbl-p">Mother's Mobile</th>
+            <td class="w-val-p">${digitBoxes(data.motherMobile, 10, 0)}</td>
+          </tr>
+          <tr>
+            <th class="w-lbl-p">Mother's Occupation</th>
+            <td class="w-val-p">${textVal(data.motherOccupation)}</td>
+            <th class="w-lbl-p">Mother's Email</th>
+            <td class="w-val-p">${textVal(data.motherEmail)}</td>
+          </tr>
+          ${
+            hasGuardian
+              ? `<tr>
+                  <th class="w-lbl-p">Guardian Name</th>
+                  <td class="w-val-p">${textVal(data.guardianName)}${data.guardianRelation ? ` (${escapeHtml(data.guardianRelation)})` : ''}</td>
+                  <th class="w-lbl-p">Guardian Mobile</th>
+                  <td class="w-val-p">${digitBoxes(data.guardianMobile, 10, 0)}</td>
+                </tr>`
+              : ''
+          }
+          <tr>
+            <th class="w-lbl-p">Residential Address</th>
+            <td colspan="3" class="${data.address ? '' : 'addr-cell'}">
+              ${data.address ? textVal(data.address) : '<div class="addr-line"></div><div class="addr-line"></div>'}
+            </td>
+          </tr>
+          <tr>
+            <th class="w-lbl-p">City / State</th>
+            <td class="w-val-p">${textVal([data.city, data.state].filter(Boolean).join(', '))}</td>
+            <th class="w-lbl-p">PIN Code</th>
+            <td class="w-val-p">${digitBoxes(data.pincode, 6, 0)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">3. Academic &amp; Previous School Details</div>
+      <table>
+        <tbody>
+          <tr>
+            <th class="w-lbl-p">Academic Session</th>
+            <td class="w-val-p">${textVal(data.sessionName)}</td>
+            <th class="w-lbl-p">Class &amp; Section</th>
+            <td class="w-val-p">${textVal(classSection)}</td>
+          </tr>
+          <tr>
+            <th class="w-lbl-p">Roll Number</th>
+            <td class="w-val-p">${textVal(data.rollNumber)}</td>
+            <th class="w-lbl-p">Previous Class</th>
+            <td class="w-val-p">${textVal(data.previousClass)}</td>
+          </tr>
+          <tr>
+            <th class="w-lbl-p">Previous School</th>
+            <td class="w-val-p">${textVal(data.previousSchool)}</td>
+            <th class="w-lbl-p">TC Number</th>
+            <td class="w-val-p">${textVal(data.tcNumber)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">4. Documents Submitted</div>
+      <div class="docs-wrap">${stdItemsHtml}${extraDocsHtml}</div>
+    </div>
+
+    ${
+      hasFee
+        ? `<div class="sec">
+            <div class="sec-title">5. Initial Admission Fee Summary</div>
+            <div class="fee-strip">
+              <div class="fee-cell"><div class="meta-label">Total Fee</div><div class="meta-val" style="margin-top:2px;">${money(fee?.totalAmount)}</div></div>
+              <div class="fee-cell"><div class="meta-label">Paid Amount</div><div class="meta-val" style="margin-top:2px;color:#15803d;">${money(fee?.paidAmount)}</div></div>
+              <div class="fee-cell"><div class="meta-label">Balance Due</div><div class="meta-val" style="margin-top:2px;color:#a61c1c;">${money(fee?.dueAmount)}</div></div>
+              <div class="fee-cell"><div class="meta-label">Payment Mode</div><div class="meta-val" style="margin-top:2px;">${textVal(fee?.paymentMethod) || '-'}</div></div>
+            </div>
+          </div>`
+        : ''
+    }
+
+    <div class="sec">
+      <div class="sec-title">${hasFee ? '6' : '5'}. Remarks / Office Note</div>
+      <div class="remarks-box">
+        ${data.remarks ? `<div class="remarks-text">${escapeHtml(data.remarks)}</div><div class="rule-line"></div>` : '<div class="rule-line"></div><div class="rule-line"></div>'}
+      </div>
+    </div>
+
+    <div class="declaration">
+      <div class="decl-text">
+        Declaration: I hereby declare that all the information furnished above is true and correct to the best of my knowledge and belief.<br/>
+        I agree to abide by the rules and regulations of ${escapeHtml(branding.schoolName)}.
+      </div>
+      <div class="sigs">
+        <div class="sig-item">Parent / Guardian Signature</div>
+        <div class="sig-item">Admission Clerk / Office</div>
+        <div class="sig-item">
+          ${signatureDataUrl ? `<img class="sig-img" src="${signatureDataUrl}" />` : ''}
+          ${escapeHtml(String(settings?.principalName || 'Principal'))} &amp; Stamp
+        </div>
+      </div>
+      <div class="footer-note">
+        Form No.<span class="footer-line"></span>&nbsp;|&nbsp; Please fill in BLOCK LETTERS with a blue/black pen
+      </div>
+    </div>
+  </div></div>
+</body>
+</html>`;
+
+  printHiddenHtmlFrame('ckca-admission-form-print-frame', html);
+}
+
 export function printElement(elementId: string) {
   const element = document.getElementById(elementId);
   if (!element) return;

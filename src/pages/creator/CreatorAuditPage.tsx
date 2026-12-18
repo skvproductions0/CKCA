@@ -12,6 +12,7 @@ import { useToast } from '../../context/ToastContext';
 import { apiCall, formatDateTime } from '../../utils/helpers';
 import { exportToExcel } from '../../utils/export';
 import { GlobalAuditRecord, SchoolRecord } from '../../types';
+import { DatePicker } from '../../components/ui/DatePicker';
 
 const COMMON_ACTIONS = [
   'ALL',
@@ -272,28 +273,28 @@ export default function CreatorAuditPage() {
           {/* Date Range Start */}
           <div>
             <label className="block text-[11px] font-semibold text-slate-400 mb-1">From Date</label>
-            <input
-              type="date"
+            <DatePicker
+              accent="amber"
               value={startDate}
               onChange={(e) => {
                 setStartDate(e.target.value);
                 setPage(1);
               }}
-              className="w-full bg-[#111827] border border-slate-700 text-white text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-amber-500"
+              className="w-full bg-[#111827] border-slate-700 text-white text-xs rounded-lg px-2.5 py-2 focus:border-amber-500"
             />
           </div>
 
           {/* Date Range End */}
           <div>
             <label className="block text-[11px] font-semibold text-slate-400 mb-1">To Date</label>
-            <input
-              type="date"
+            <DatePicker
+              accent="amber"
               value={endDate}
               onChange={(e) => {
                 setEndDate(e.target.value);
                 setPage(1);
               }}
-              className="w-full bg-[#111827] border border-slate-700 text-white text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-amber-500"
+              className="w-full bg-[#111827] border-slate-700 text-white text-xs rounded-lg px-2.5 py-2 focus:border-amber-500"
             />
           </div>
         </div>

@@ -1,11 +1,10 @@
 import { useState, useEffect } from 'react';
-import { FileDown, Printer, ChevronLeft, ChevronRight, User } from 'lucide-react';
+import { Printer, ChevronLeft, ChevronRight, User } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { formatDate, getLocalFileUrl } from '../../utils/helpers';
 import {
   ReportCardEntry,
-  generateReportCardsPDF,
   printReportCardsHTML,
   getReceiptBranding,
 } from '../../utils/pdf';
@@ -23,7 +22,7 @@ export function ReportCardModal({
   entries,
   schoolSettings,
 }: ReportCardModalProps) {
-  const [busy, setBusy] = useState<'pdf' | 'print' | null>(null);
+  const [busy, setBusy] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
 
   useEffect(() => {
@@ -39,27 +38,15 @@ export function ReportCardModal({
   const safeIdx = Math.min(activeIdx, Math.max(0, entries.length - 1));
   const current = entries[safeIdx];
 
-  const handleDownloadPdf = async () => {
-    setBusy('pdf');
-    try {
-      await generateReportCardsPDF(
-        entries,
-        schoolSettings as Record<string, string | boolean | null> | null
-      );
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const handlePrint = async () => {
-    setBusy('print');
+    setBusy(true);
     try {
       await printReportCardsHTML(
         entries,
         schoolSettings as Record<string, string | boolean | null> | null
       );
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
@@ -118,17 +105,8 @@ export function ReportCardModal({
           <div className="flex items-center gap-2">
             <Button
               size="sm"
-              variant="secondary"
-              loading={busy === 'pdf'}
-              disabled={entries.length === 0 || busy !== null}
-              onClick={handleDownloadPdf}
-            >
-              <FileDown className="w-4 h-4" /> Download PDF
-            </Button>
-            <Button
-              size="sm"
-              loading={busy === 'print'}
-              disabled={entries.length === 0 || busy !== null}
+              loading={busy}
+              disabled={entries.length === 0 || busy}
               onClick={handlePrint}
             >
               <Printer className="w-4 h-4" /> Print Report Card{entries.length > 1 ? 's' : ''}

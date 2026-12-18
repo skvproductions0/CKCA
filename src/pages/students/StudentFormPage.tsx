@@ -10,6 +10,7 @@ import {
   Save,
   CheckCircle2,
   Plus,
+  Printer,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
@@ -18,6 +19,8 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { DocumentPreviewModal } from '../../components/ui/DocumentPreviewModal';
+import { getDobBounds, validateDateOfBirth } from '../../utils/dobValidation';
+import { printAdmissionFormHTML } from '../../utils/pdf';
 import {
   AdmissionFeeSection,
   AdmissionFeeItem,
@@ -95,7 +98,7 @@ export default function StudentFormPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const isEdit = !!id;
-  const { academicYear, academicYears } = useApp();
+  const { academicYear, academicYears, schoolSettings } = useApp();
   const { success, error: showError } = useToast();
   const navigate = useNavigate();
 
@@ -366,6 +369,12 @@ export default function StudentFormPage() {
       return;
     }
 
+    const dobError = validateDateOfBirth(form.dateOfBirth, 'student');
+    if (dobError) {
+      showError(dobError);
+      return;
+    }
+
     setLoading(true);
     try {
       const sanitizeStr = (val?: string) => (val && val.trim() ? val.trim() : null);
@@ -467,6 +476,67 @@ export default function StudentFormPage() {
     }
   };
 
+  const handlePrintForm = async () => {
+    const cls = classes.find((c) => c.id === form.classId);
+    const sec = cls?.sections.find((s) => s.id === form.sectionId);
+    const yr = academicYears.find((y) => y.id === form.academicYearId) || academicYear;
+    const feeTotals = !isEdit ? computeAdmissionFeeTotals(feeItems) : null;
+
+    await printAdmissionFormHTML(
+      {
+        status: form.status || (isEdit ? 'ACTIVE' : 'NEW'),
+        sessionName: yr?.name || null,
+        admissionDate: form.admissionDate,
+        name: form.name,
+        dateOfBirth: form.dateOfBirth,
+        gender: form.gender,
+        bloodGroup: form.bloodGroup,
+        aadhaarNumber: form.aadhaarNumber,
+        phone: form.phone || form.fatherMobile || form.motherMobile || form.guardianMobile,
+        email: form.email || form.fatherEmail || form.motherEmail || form.guardianEmail,
+        emergencyContact: form.emergencyContact,
+        photoPath: form.photoPath,
+        className: cls?.name || null,
+        sectionName: sec?.name || null,
+        rollNumber: form.rollNumber,
+        previousSchool: form.previousSchool,
+        previousClass: form.previousClass,
+        tcNumber: form.tcNumber,
+        fatherName: form.fatherName,
+        fatherMobile: form.fatherMobile,
+        fatherOccupation: form.fatherOccupation,
+        fatherEmail: form.fatherEmail,
+        motherName: form.motherName,
+        motherMobile: form.motherMobile,
+        motherOccupation: form.motherOccupation,
+        motherEmail: form.motherEmail,
+        guardianName: form.guardianName,
+        guardianMobile: form.guardianMobile,
+        guardianEmail: form.guardianEmail,
+        guardianRelation: form.guardianRelation,
+        address: form.address,
+        city: form.city,
+        state: form.state,
+        pincode: form.pincode,
+        remarks: form.remarks,
+        documents: documents.map((d) => ({
+          name: d.name,
+          type: d.type,
+          docLabel: d.docLabel,
+        })),
+        feeSummary: feeTotals
+          ? {
+              totalAmount: feeTotals.totalAmount,
+              paidAmount: feeTotals.paidAmount,
+              dueAmount: feeTotals.remainingAmount,
+              paymentMethod: paymentMeta.paymentMethod,
+            }
+          : null,
+      },
+      schoolSettings as Record<string, string | boolean | null> | null
+    );
+  };
+
   const selectedClass = classes.find((c) => c.id === form.classId);
   const sectionOptions =
     selectedClass?.sections.map((s) => ({ value: s.id, label: s.name })) || [];
@@ -551,7 +621,10 @@ export default function StudentFormPage() {
               <Input
                 label="Date of Birth *"
                 type="date"
+                min={getDobBounds('student').min}
+                max={getDobBounds('student').max}
                 value={form.dateOfBirth}
+                error={validateDateOfBirth(form.dateOfBirth, 'student') || undefined}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, dateOfBirth: e.target.value }))
                 }
@@ -1171,6 +1244,14 @@ export default function StudentFormPage() {
             onClick={() => navigate(isEdit ? `/students/${id}` : '/students')}
           >
             Cancel
+          </Button>
+          <Button
+            variant="secondary"
+            type="button"
+            onClick={handlePrintForm}
+          >
+            <Printer className="w-4 h-4 mr-2" />
+            Print Form
           </Button>
           <Button type="submit" loading={loading} className="px-6">
             <Save className="w-4 h-4 mr-2" />

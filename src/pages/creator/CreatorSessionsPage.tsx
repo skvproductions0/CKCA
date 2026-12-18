@@ -13,6 +13,7 @@ import {
 import { useToast } from '../../context/ToastContext';
 import { apiCall, formatDate, formatCurrency } from '../../utils/helpers';
 import { AcademicSessionRecord, RolloverPreviewResult, SchoolRecord } from '../../types';
+import { DatePicker } from '../../components/ui/DatePicker';
 
 export default function CreatorSessionsPage() {
   const { success, error: showError } = useToast();
@@ -384,11 +385,11 @@ export default function CreatorSessionsPage() {
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                     Start Date *
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
+                    accent="amber"
                     value={addForm.startDate}
                     onChange={(e) => setAddForm({ ...addForm, startDate: e.target.value })}
-                    className="w-full bg-[#111827] border border-slate-700 text-white text-sm rounded-lg px-3 py-2.5 focus:outline-none focus:border-amber-500"
+                    className="w-full bg-[#111827] border-slate-700 text-white text-sm rounded-lg px-3 py-2.5 focus:border-amber-500"
                     required
                   />
                 </div>
@@ -396,11 +397,11 @@ export default function CreatorSessionsPage() {
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                     End Date *
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
+                    accent="amber"
                     value={addForm.endDate}
                     onChange={(e) => setAddForm({ ...addForm, endDate: e.target.value })}
-                    className="w-full bg-[#111827] border border-slate-700 text-white text-sm rounded-lg px-3 py-2.5 focus:outline-none focus:border-amber-500"
+                    className="w-full bg-[#111827] border-slate-700 text-white text-sm rounded-lg px-3 py-2.5 focus:border-amber-500"
                     required
                   />
                 </div>

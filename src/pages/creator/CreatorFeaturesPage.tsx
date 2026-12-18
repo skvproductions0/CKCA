@@ -15,6 +15,7 @@ import {
 import { useToast } from '../../context/ToastContext';
 import { apiCall, formatDate } from '../../utils/helpers';
 import { FeatureDefinition, PlanPreset, SchoolRecord } from '../../types';
+import { DatePicker } from '../../components/ui/DatePicker';
 
 interface SchoolFeaturesData {
   schoolId: string;
@@ -604,17 +605,14 @@ export default function CreatorFeaturesPage() {
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Licence Expiry Date
                 </label>
-                <div className="relative">
-                  <Calendar className="w-4 h-4 absolute left-3 top-3 text-slate-500" />
-                  <input
-                    type="date"
-                    value={limitsForm.licenseExpiresAt}
-                    onChange={(e) =>
-                      setLimitsForm({ ...limitsForm, licenseExpiresAt: e.target.value })
-                    }
-                    className="w-full bg-[#111827] border border-slate-700 text-white text-sm rounded-lg pl-9 pr-3 py-2.5 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
+                <DatePicker
+                  accent="amber"
+                  value={limitsForm.licenseExpiresAt}
+                  onChange={(e) =>
+                    setLimitsForm({ ...limitsForm, licenseExpiresAt: e.target.value })
+                  }
+                  className="w-full bg-[#111827] border-slate-700 text-white text-sm rounded-lg px-3 py-2.5 focus:border-amber-500"
+                />
                 <p className="text-[11px] text-slate-500 mt-1">
                   Leave empty for lifetime / unlimited access
                 </p>

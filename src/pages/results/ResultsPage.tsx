@@ -3,7 +3,6 @@ import {
   Save,
   Award,
   Eye,
-  FileDown,
   Printer,
   ClipboardCheck,
   TableProperties,
@@ -26,7 +25,6 @@ import { apiCall } from '../../utils/helpers';
 import {
   ReportCardEntry,
   ClassResultSheetPDFData,
-  generateClassResultSheetPDF,
   printClassResultSheetHTML,
 } from '../../utils/pdf';
 
@@ -492,13 +490,6 @@ export default function ResultsPage() {
     };
   };
 
-  const handleExportBroadsheetPDF = async () => {
-    const payload = buildSheetExportPayload();
-    if (!payload) return;
-    await generateClassResultSheetPDF(payload, schoolSettings as Record<string, string | boolean | null>);
-    success('Class result sheet PDF exported');
-  };
-
   const handlePrintBroadsheet = async () => {
     const payload = buildSheetExportPayload();
     if (!payload) return;
@@ -867,9 +858,6 @@ export default function ResultsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="secondary" onClick={handlePrintBroadsheet}>
                   <Printer className="w-4 h-4" /> Print Sheet
-                </Button>
-                <Button size="sm" variant="secondary" onClick={handleExportBroadsheetPDF}>
-                  <FileDown className="w-4 h-4" /> Broadsheet PDF
                 </Button>
                 <Button size="sm" onClick={handlePreviewBulkReportCards}>
                   <Award className="w-4 h-4" /> All Report Cards

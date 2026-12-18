@@ -16,7 +16,7 @@ import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination, NameAvatar, 
 import { Button } from '../../components/ui/Button';
 import { Modal, ConfirmDialog } from '../../components/ui/Modal';
 import { formatCurrency, formatDate, apiCall } from '../../utils/helpers';
-import { generateReceiptPDF, printReceiptHTML } from '../../utils/pdf';
+import { printReceiptHTML } from '../../utils/pdf';
 
 interface PaymentItem {
   id: string;
@@ -109,10 +109,9 @@ export default function PaymentsPage() {
         ...payment,
         student: payment.student,
       };
-      await generateReceiptPDF(paymentData, schoolSettings as Record<string, string>);
       await printReceiptHTML(paymentData, schoolSettings as Record<string, string>);
     } catch (err) {
-      showError('Failed to generate receipt PDF');
+      showError('Failed to print receipt');
     }
   };
 
@@ -276,7 +275,7 @@ export default function PaymentsPage() {
                               type="button"
                               onClick={() => handlePrintReceipt(p)}
                               className="p-1.5 rounded-lg text-ink-muted hover:text-[var(--status-success-fg)] hover:bg-[var(--status-success-bg)] transition-colors"
-                              title="Print / Download PDF Receipt"
+                              title="Print Receipt"
                             >
                               <Printer className="w-4 h-4" />
                             </button>
@@ -464,7 +463,7 @@ export default function PaymentsPage() {
                   onClick={() => handlePrintReceipt(viewPayment)}
                   className="flex items-center gap-1.5"
                 >
-                  <Printer className="w-4 h-4" /> Print / PDF Receipt
+                  <Printer className="w-4 h-4" /> Print Receipt
                 </Button>
               </div>
             </div>

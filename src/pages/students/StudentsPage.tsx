@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Search, MoreVertical, Eye, Trash2, Users, Archive, Printer, FileDown, IdCard } from 'lucide-react';
+import { Plus, Search, MoreVertical, Eye, Trash2, Users, Archive, Printer, IdCard } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -10,7 +10,7 @@ import { Select } from '../../components/ui/Select';
 import { TypeConfirmDialog } from '../../components/ui/Modal';
 import { StudentIdCardModal } from '../../components/students/StudentIdCardModal';
 import { formatCurrency, apiCall } from '../../utils/helpers';
-import { generateUnpaidStudentsPDF, printUnpaidStudentsReport, UnpaidClassGroupPDF, StudentIDCardData } from '../../utils/pdf';
+import { printUnpaidStudentsReport, UnpaidClassGroupPDF, StudentIDCardData } from '../../utils/pdf';
 import { Student } from '../../types';
 
 /* ── 3-dot action menu per row ─────────────────────────────────────────── */
@@ -160,7 +160,7 @@ export default function StudentsPage() {
       }));
   };
 
-  const handlePrintOrExport = async (mode: 'print' | 'pdf') => {
+  const handlePrintList = async () => {
     setExporting(true);
     try {
       let targetStudents: Student[];
@@ -205,11 +205,7 @@ export default function StudentsPage() {
           ? 'Class-wise Unpaid / Pending Fees Report'
           : 'Class-wise Students Fee Report';
 
-      if (mode === 'pdf') {
-        await generateUnpaidStudentsPDF(groups, schoolSettings, subtitle, reportTitle);
-      } else {
-        printUnpaidStudentsReport(groups, schoolSettings, subtitle, reportTitle);
-      }
+      printUnpaidStudentsReport(groups, schoolSettings, subtitle, reportTitle);
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to prepare report');
     } finally {
@@ -342,20 +338,11 @@ export default function StudentsPage() {
             <Button
               variant="secondary"
               disabled={loading || exporting}
-              onClick={() => handlePrintOrExport('print')}
+              onClick={handlePrintList}
               title="Print class-wise list matching current filters"
             >
               <Printer className="w-4 h-4 text-primary" />
               Print List
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={loading || exporting}
-              onClick={() => handlePrintOrExport('pdf')}
-              title="Download class-wise PDF matching current filters"
-            >
-              <FileDown className="w-4 h-4 text-primary" />
-              Export PDF
             </Button>
             {(can('students', 'update') || can('students', 'delete')) && (
               <Button variant="secondary" onClick={() => navigate('/students/deleted')}>

@@ -10,6 +10,7 @@ import {
   rupeesToPaise,
   getErrorMessage,
 } from '../utils/helpers';
+import { assertValidDateOfBirth } from '../utils/dobValidation';
 
 type Gender = 'MALE' | 'FEMALE' | 'OTHER';
 type StudentStatus = 'ACTIVE' | 'INACTIVE' | 'GRADUATED' | 'TRANSFERRED' | 'ARCHIVED';
@@ -242,7 +243,11 @@ export async function createStudent(data: Record<string, unknown>, userId: strin
 
     if (raw.dateOfBirth) {
       const d = new Date(raw.dateOfBirth as string | Date);
-      raw.dateOfBirth = isNaN(d.getTime()) ? null : d;
+      if (isNaN(d.getTime())) {
+        throw new Error('Please enter a valid Date of Birth.');
+      }
+      assertValidDateOfBirth(d, 'student');
+      raw.dateOfBirth = d;
     } else {
       raw.dateOfBirth = null;
     }
@@ -379,7 +384,11 @@ export async function updateStudent(id: string, data: Record<string, unknown>, u
     let dateOfBirth: Date | null = null;
     if (raw.dateOfBirth) {
       const d = new Date(raw.dateOfBirth as string);
-      if (!isNaN(d.getTime())) dateOfBirth = d;
+      if (isNaN(d.getTime())) {
+        throw new Error('Please enter a valid Date of Birth.');
+      }
+      assertValidDateOfBirth(d, 'student');
+      dateOfBirth = d;
     }
 
     let admissionDate: Date | null = null;
