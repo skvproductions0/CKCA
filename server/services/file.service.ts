@@ -259,8 +259,53 @@ export async function getStorageInfo(): Promise<{
   };
 }
 
+function isPathUnderRoot(targetPath: string, rootPath: string): boolean {
+  const resolvedRoot = path.resolve(rootPath);
+  const resolvedTarget = path.resolve(targetPath);
+  const prefix = resolvedRoot.endsWith(path.sep) ? resolvedRoot : resolvedRoot + path.sep;
+  if (process.platform === 'win32') {
+    return (
+      resolvedTarget.toLowerCase() === resolvedRoot.toLowerCase() ||
+      resolvedTarget.toLowerCase().startsWith(prefix.toLowerCase())
+    );
+  }
+  return resolvedTarget === resolvedRoot || resolvedTarget.startsWith(prefix);
+}
+
+export async function assertManagedFilePath(filePath: string, allowLocalData = true): Promise<string> {
+  if (!filePath || typeof filePath !== 'string' || filePath.includes('\0')) {
+    throw new Error('Invalid file path.');
+  }
+  const resolved = path.resolve(filePath);
+  const allowedRoots = [path.resolve(getUploadsPath())];
+  if (allowLocalData) {
+    const localInfo = await resolveLocalDataPath();
+    allowedRoots.push(path.resolve(localInfo.localDataPath));
+  }
+  if (!allowedRoots.some((root) => isPathUnderRoot(resolved, root))) {
+    throw new Error('Access denied: path is outside managed application storage.');
+  }
+  return resolved;
+}
+
 export async function openFolder(folderPath: string): Promise<string> {
+  if (!folderPath || typeof folderPath !== 'string' || folderPath.includes('\0')) {
+    throw new Error('Invalid folder path.');
+  }
   const resolved = path.resolve(folderPath);
+  const storage = await getStorageInfo();
+  const allowedRoots = [
+    path.resolve(storage.localDataPath),
+    path.resolve(storage.uploadsPath),
+    path.resolve(storage.backupsPath),
+    path.dirname(path.resolve(storage.databasePath)),
+  ];
+  const isAllowed = allowedRoots.some((root) => isPathUnderRoot(resolved, root))
+    || resolved.toLowerCase() === path.resolve(storage.databasePath).toLowerCase();
+  if (!isAllowed) {
+    throw new Error('Access denied: folder is outside managed storage locations.');
+  }
+
   const target = fs.existsSync(resolved) && fs.statSync(resolved).isFile()
     ? path.dirname(resolved)
     : resolved;
@@ -686,25 +731,27 @@ export async function copyFileToUploads(srcPath: string, subfolder: string): Pro
 }
 
 /**
- * Opens a file with the system default application (e.g. Adobe Acrobat, Microsoft Word, Photos)
+ * Opens a managed file with the system default application (e.g. Adobe Acrobat, Microsoft Word, Photos)
  */
 export async function openFile(filePath: string): Promise<string> {
-  if (!fs.existsSync(filePath)) {
+  const resolved = await assertManagedFilePath(filePath);
+  if (!fs.existsSync(resolved)) {
     throw new Error('File does not exist on disk.');
   }
-  const err = await shell.openPath(filePath);
+  const err = await shell.openPath(resolved);
   if (err) throw new Error(err);
   return 'OK';
 }
 
 /**
- * Reads a local file from disk and returns its data URL (base64) so it can be previewed in iframes/img tags.
+ * Reads a managed local file from disk and returns its data URL (base64) so it can be previewed in iframes/img tags.
  */
 export async function readFileAsDataUrl(filePath: string): Promise<string> {
-  if (filePath.startsWith('data:')) return filePath;
-  if (!fs.existsSync(filePath)) throw new Error('File not found on disk.');
-  const buffer = fs.readFileSync(filePath);
-  const ext = path.extname(filePath).toLowerCase();
+  if (typeof filePath === 'string' && filePath.startsWith('data:')) return filePath;
+  const resolved = await assertManagedFilePath(filePath);
+  if (!fs.existsSync(resolved)) throw new Error('File not found on disk.');
+  const buffer = fs.readFileSync(resolved);
+  const ext = path.extname(resolved).toLowerCase();
   const mimeTypes: Record<string, string> = {
     '.png': 'image/png',
     '.jpg': 'image/jpeg',

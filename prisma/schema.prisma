@@ -64,6 +64,7 @@ model School {
   documents          Document[]
   notifications      Notification[]
   auditLogs          AuditLog[]
+  creatorAuditLogs   CreatorAuditLog[]
   receiptCounters    ReceiptCounter[]
   admissionCounters  AdmissionCounter[]
   timetableSlots     TimetableSlot[]
@@ -71,7 +72,61 @@ model School {
   expenses           Expense[]
 }
 
-// ==================== AUTH & USERS ====================
+// ==================== CREATOR PLATFORM ACCOUNTS (SEPARATE FROM SCHOOL USERS) ====================
+
+model CreatorAccount {
+  id           String    @id @default(uuid())
+  username     String    @unique
+  email        String    @unique
+  passwordHash String
+  fullName     String
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  sessions  CreatorSession[]
+  auditLogs CreatorAuditLog[]
+}
+
+model CreatorSession {
+  id           String   @id @default(uuid())
+  creatorId    String
+  token        String   @unique
+  device       String?
+  ipAddress    String?
+  lastActiveAt DateTime @default(now())
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  creator CreatorAccount @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@index([creatorId])
+}
+
+model CreatorAuditLog {
+  id        String   @id @default(uuid())
+  creatorId String?
+  schoolId  String?
+  action    String
+  entity    String?
+  entityId  String?
+  details   String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  creator CreatorAccount? @relation(fields: [creatorId], references: [id])
+  school  School?         @relation(fields: [schoolId], references: [id])
+
+  @@index([creatorId])
+  @@index([schoolId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+// ==================== AUTH & SCHOOL USERS ====================
 
 model User {
   id           String    @id @default(uuid())

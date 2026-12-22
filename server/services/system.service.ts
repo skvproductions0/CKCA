@@ -7,7 +7,13 @@ import {
   replaceDatabaseFromBackup,
   validateSqliteBackupFile,
 } from '../database/client';
-import { createAuditLog, verifyPassword } from './auth.service';
+import {
+  createCreatorAuditLog,
+  verifyPassword,
+  assertNotRateLimited,
+  recordFailedAuthAttempt,
+  clearFailedAuthAttempts,
+} from './auth.service';
 
 export interface SystemSettings {
   maintenanceMode: boolean;
@@ -145,7 +151,7 @@ export async function updateSystemSettings(
 
   await Promise.all(updates);
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SYSTEM_SETTINGS_UPDATED',
     'SystemConfig',
@@ -165,36 +171,52 @@ export async function getActiveSessions(filters?: {
   const db = getPrismaClient();
   const now = new Date();
 
-  const sessions = await db.session.findMany({
-    where: {
-      expiresAt: { gt: now },
-      user: {
-        deletedAt: null,
-        ...(filters?.schoolId ? { schoolId: filters.schoolId } : {}),
+  const [schoolSessions, creatorSessions] = await Promise.all([
+    db.session.findMany({
+      where: {
+        expiresAt: { gt: now },
+        user: {
+          deletedAt: null,
+          ...(filters?.schoolId ? { schoolId: filters.schoolId } : {}),
+        },
       },
-    },
-    include: {
-      user: {
-        include: {
-          school: {
-            select: { id: true, name: true, code: true },
+      include: {
+        user: {
+          include: {
+            school: {
+              select: { id: true, name: true, code: true },
+            },
           },
         },
       },
-    },
-    orderBy: { lastActiveAt: 'desc' },
-  });
+      orderBy: { lastActiveAt: 'desc' },
+    }),
+    filters?.schoolId
+      ? Promise.resolve([])
+      : db.creatorSession.findMany({
+          where: {
+            expiresAt: { gt: now },
+            creator: { deletedAt: null, isActive: true },
+          },
+          include: {
+            creator: {
+              select: { id: true, username: true, fullName: true },
+            },
+          },
+          orderBy: { lastActiveAt: 'desc' },
+        }),
+  ]);
 
   const IDLE_THRESHOLD_MS = 15 * 60 * 1000; // 15 mins
   const searchLower = filters?.search?.toLowerCase().trim();
 
   const records: ActiveSessionRecord[] = [];
 
-  for (const s of sessions) {
+  for (const s of schoolSessions) {
     const username = s.user.username;
     const fullName = s.user.fullName;
-    const schoolName = s.user.school?.name || (s.user.role === 'CREATOR' ? 'Creator Portal' : 'Unassigned');
-    const schoolCode = s.user.school?.code || (s.user.role === 'CREATOR' ? 'ROOT' : '-');
+    const schoolName = s.user.school?.name || 'Unassigned';
+    const schoolCode = s.user.school?.code || '-';
 
     if (searchLower) {
       const match =
@@ -229,16 +251,61 @@ export async function getActiveSessions(filters?: {
     });
   }
 
-  return records;
+  for (const cs of creatorSessions) {
+    const username = cs.creator.username;
+    const fullName = cs.creator.fullName;
+    const schoolName = 'Creator Portal';
+    const schoolCode = 'ROOT';
+
+    if (searchLower) {
+      const match =
+        username.toLowerCase().includes(searchLower) ||
+        fullName.toLowerCase().includes(searchLower) ||
+        schoolName.toLowerCase().includes(searchLower) ||
+        schoolCode.toLowerCase().includes(searchLower) ||
+        (cs.ipAddress && cs.ipAddress.toLowerCase().includes(searchLower)) ||
+        (cs.device && cs.device.toLowerCase().includes(searchLower));
+
+      if (!match) continue;
+    }
+
+    const lastActiveTime = cs.lastActiveAt ? new Date(cs.lastActiveAt).getTime() : new Date(cs.createdAt).getTime();
+    const isIdle = now.getTime() - lastActiveTime > IDLE_THRESHOLD_MS;
+
+    records.push({
+      id: cs.id,
+      userId: cs.creatorId,
+      username,
+      fullName,
+      role: 'CREATOR',
+      schoolId: null,
+      schoolName,
+      schoolCode,
+      device: cs.device || 'Desktop Client (Windows)',
+      ipAddress: cs.ipAddress || '127.0.0.1',
+      loginTime: cs.createdAt.toISOString(),
+      lastActiveAt: cs.lastActiveAt ? cs.lastActiveAt.toISOString() : cs.createdAt.toISOString(),
+      expiresAt: cs.expiresAt.toISOString(),
+      isIdle,
+    });
+  }
+
+  return records.sort((a, b) => new Date(b.lastActiveAt).getTime() - new Date(a.lastActiveAt).getTime());
 }
 
 export async function touchSessionActivity(token: string): Promise<void> {
   const db = getPrismaClient();
   try {
-    await db.session.update({
+    const res = await db.session.updateMany({
       where: { token },
       data: { lastActiveAt: new Date() },
     });
+    if (res.count === 0) {
+      await db.creatorSession.updateMany({
+        where: { token },
+        data: { lastActiveAt: new Date() },
+      });
+    }
   } catch {
     // Non-blocking
   }
@@ -255,21 +322,35 @@ export async function forceLogoutSession(
     include: { user: true },
   });
 
-  if (!session) {
+  if (session) {
+    await db.session.delete({ where: { id: sessionId } });
+    await createCreatorAuditLog(
+      creatorUserId,
+      'USER_FORCE_LOGOUT',
+      'Session',
+      sessionId,
+      `Force terminated active session for user "${session.user.username}"`,
+      session.user.schoolId
+    );
+    return { success: true };
+  }
+
+  const creatorSession = await db.creatorSession.findUnique({
+    where: { id: sessionId },
+    include: { creator: true },
+  });
+  if (!creatorSession) {
     throw new Error('Session not found or already terminated.');
   }
 
-  await db.session.delete({ where: { id: sessionId } });
-
-  await createAuditLog(
+  await db.creatorSession.delete({ where: { id: sessionId } });
+  await createCreatorAuditLog(
     creatorUserId,
     'USER_FORCE_LOGOUT',
-    'Session',
+    'CreatorSession',
     sessionId,
-    `Force terminated active session for user "${session.user.username}"`,
-    session.user.schoolId
+    `Force terminated active Creator session for "${creatorSession.creator.username}"`
   );
-
   return { success: true };
 }
 
@@ -286,7 +367,7 @@ export async function forceLogoutUser(
     where: { userId },
   });
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'USER_FORCE_LOGOUT',
     'User',
@@ -322,7 +403,7 @@ export async function forceLogoutSchool(
     count = res.count;
   }
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SCHOOL_FORCE_LOGOUT',
     'School',
@@ -358,34 +439,32 @@ export async function getGlobalAuditLogs(filters: GlobalAuditFilters = {}): Prom
   const page = Math.max(1, filters.page || 1);
   const limit = Math.min(200, Math.max(1, filters.limit || 50));
   const skip = (page - 1) * limit;
+  const fetchLimit = skip + limit;
 
-  const where: Record<string, any> = {};
-
+  const baseWhere: Record<string, any> = {};
   if (filters.schoolId && filters.schoolId !== 'ALL') {
-    where.schoolId = filters.schoolId;
+    baseWhere.schoolId = filters.schoolId;
   }
-
-  if (filters.userId) {
-    where.userId = filters.userId;
-  }
-
   if (filters.action && filters.action !== 'ALL') {
-    where.action = filters.action;
+    baseWhere.action = filters.action;
   }
-
   if (filters.startDate || filters.endDate) {
-    where.createdAt = {};
+    baseWhere.createdAt = {};
     if (filters.startDate) {
-      where.createdAt.gte = new Date(`${filters.startDate}T00:00:00.000Z`);
+      baseWhere.createdAt.gte = new Date(`${filters.startDate}T00:00:00.000Z`);
     }
     if (filters.endDate) {
-      where.createdAt.lte = new Date(`${filters.endDate}T23:59:59.999Z`);
+      baseWhere.createdAt.lte = new Date(`${filters.endDate}T23:59:59.999Z`);
     }
   }
 
+  const schoolWhere: Record<string, any> = { ...baseWhere };
+  if (filters.userId) {
+    schoolWhere.userId = filters.userId;
+  }
   if (filters.search && filters.search.trim()) {
     const term = filters.search.trim();
-    where.OR = [
+    schoolWhere.OR = [
       { details: { contains: term } },
       { action: { contains: term } },
       { entity: { contains: term } },
@@ -394,36 +473,82 @@ export async function getGlobalAuditLogs(filters: GlobalAuditFilters = {}): Prom
     ];
   }
 
-  const [total, rawLogs] = await Promise.all([
-    db.auditLog.count({ where }),
+  const creatorWhere: Record<string, any> = { ...baseWhere };
+  if (filters.userId) {
+    creatorWhere.creatorId = filters.userId;
+  }
+  if (filters.search && filters.search.trim()) {
+    const term = filters.search.trim();
+    creatorWhere.OR = [
+      { details: { contains: term } },
+      { action: { contains: term } },
+      { entity: { contains: term } },
+      { creator: { username: { contains: term } } },
+      { creator: { fullName: { contains: term } } },
+    ];
+  }
+
+  const [schoolTotal, creatorTotal, rawSchoolLogs, rawCreatorLogs] = await Promise.all([
+    db.auditLog.count({ where: schoolWhere }),
+    db.creatorAuditLog.count({ where: creatorWhere }),
     db.auditLog.findMany({
-      where,
+      where: schoolWhere,
       orderBy: { createdAt: 'desc' },
-      skip,
-      take: limit,
+      take: fetchLimit,
       include: {
         school: { select: { id: true, name: true, code: true } },
         user: { select: { id: true, username: true, fullName: true, role: true } },
       },
     }),
+    db.creatorAuditLog.findMany({
+      where: creatorWhere,
+      orderBy: { createdAt: 'desc' },
+      take: fetchLimit,
+      include: {
+        school: { select: { id: true, name: true, code: true } },
+        creator: { select: { id: true, username: true, fullName: true } },
+      },
+    }),
   ]);
 
-  const logs = rawLogs.map((l) => ({
-    id: l.id,
-    action: l.action,
-    entity: l.entity,
-    entityId: l.entityId,
-    details: l.details,
-    createdAt: l.createdAt.toISOString(),
-    schoolName: l.school?.name || (l.user?.role === 'CREATOR' ? 'Creator Portal' : 'Global'),
-    schoolCode: l.school?.code || (l.user?.role === 'CREATOR' ? 'ROOT' : '-'),
-    username: l.user?.username || 'System',
-    fullName: l.user?.fullName || 'System Automated',
-    role: l.user?.role || 'SYSTEM',
-  }));
+  const combined = [
+    ...rawSchoolLogs.map((l) => ({
+      id: l.id,
+      action: l.action,
+      entity: l.entity,
+      entityId: l.entityId,
+      details: l.details,
+      createdAt: l.createdAt.toISOString(),
+      createdMs: l.createdAt.getTime(),
+      schoolName: l.school?.name || 'Global',
+      schoolCode: l.school?.code || '-',
+      username: l.user?.username || 'System',
+      fullName: l.user?.fullName || 'System Automated',
+      role: l.user?.role || 'SYSTEM',
+    })),
+    ...rawCreatorLogs.map((c) => ({
+      id: c.id,
+      action: c.action,
+      entity: c.entity,
+      entityId: c.entityId,
+      details: c.details,
+      createdAt: c.createdAt.toISOString(),
+      createdMs: c.createdAt.getTime(),
+      schoolName: c.school?.name || 'Creator Portal',
+      schoolCode: c.school?.code || 'ROOT',
+      username: c.creator?.username || 'creator',
+      fullName: c.creator?.fullName || 'System Creator',
+      role: 'CREATOR',
+    })),
+  ]
+    .sort((a, b) => b.createdMs - a.createdMs)
+    .slice(skip, skip + limit)
+    .map(({ createdMs: _, ...item }) => item);
+
+  const total = schoolTotal + creatorTotal;
 
   return {
-    logs,
+    logs: combined,
     total,
     page,
     totalPages: Math.ceil(total / limit) || 1,
@@ -493,7 +618,7 @@ export async function createCreatorBackup(
   const stats = fs.statSync(backupPath);
 
   if (creatorUserId) {
-    await createAuditLog(
+    await createCreatorAuditLog(
       creatorUserId,
       'BACKUP_CREATED',
       'Database',
@@ -517,16 +642,21 @@ export async function restoreCreatorBackup(
 ): Promise<{ success: boolean; message: string; safetyBackupPath: string }> {
   const db = getPrismaClient();
 
-  // SECURITY RULE 8: Re-verify Creator password before dangerous restore action
-  const creatorUser = await db.user.findUnique({ where: { id: creatorUserId } });
-  if (!creatorUser || creatorUser.role !== 'CREATOR') {
+  // SECURITY RULE 8: Re-verify Creator password against isolated CreatorAccount table with rate limiting
+  const rateKey = `creator_verify:${creatorUserId}`;
+  assertNotRateLimited(rateKey);
+
+  const creatorAccount = await db.creatorAccount.findUnique({ where: { id: creatorUserId } });
+  if (!creatorAccount || !creatorAccount.isActive || creatorAccount.deletedAt) {
     throw new Error('Unauthorized. Creator root credentials required.');
   }
 
-  const validPassword = await verifyPassword(creatorPassword, creatorUser.passwordHash);
+  const validPassword = await verifyPassword(creatorPassword, creatorAccount.passwordHash);
   if (!validPassword) {
+    recordFailedAuthAttempt(rateKey);
     throw new Error('Invalid Creator password. Authorization rejected.');
   }
+  clearFailedAuthAttempts(rateKey);
 
   validateSqliteBackupFile(backupPath);
 
@@ -545,7 +675,7 @@ export async function restoreCreatorBackup(
 
   // 3. Log restore operation
   try {
-    await createAuditLog(
+    await createCreatorAuditLog(
       creatorUserId,
       'DATABASE_RESTORED',
       'Database',
@@ -612,9 +742,11 @@ export async function getEnhancedCreatorStats() {
     archivedSchools,
     totalUsers,
     totalStudents,
-    activeSessionsCount,
+    schoolSessionsCount,
+    creatorSessionsCount,
     allSchools,
-    recentAuditLogs,
+    recentSchoolAudits,
+    recentCreatorAudits,
     systemSettings,
   ] = await Promise.all([
     db.school.count({ where: { deletedAt: null } }),
@@ -624,6 +756,7 @@ export async function getEnhancedCreatorStats() {
     db.user.count({ where: { deletedAt: null, role: { not: 'CREATOR' } } }),
     db.student.count({ where: { deletedAt: null } }),
     db.session.count({ where: { expiresAt: { gt: now } } }),
+    db.creatorSession.count({ where: { expiresAt: { gt: now } } }),
     db.school.findMany({
       where: { deletedAt: null },
       select: {
@@ -647,8 +780,18 @@ export async function getEnhancedCreatorStats() {
         user: { select: { username: true, fullName: true, role: true } },
       },
     }),
+    db.creatorAuditLog.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      include: {
+        school: { select: { name: true, code: true } },
+        creator: { select: { username: true, fullName: true } },
+      },
+    }),
     getSystemSettings(),
   ]);
+
+  const activeSessionsCount = schoolSessionsCount + creatorSessionsCount;
 
   // Find schools expiring within 30 days
   const expiringSchools = allSchools
@@ -671,6 +814,36 @@ export async function getEnhancedCreatorStats() {
     .filter((s) => s.daysRemaining <= 30)
     .sort((a, b) => a.daysRemaining - b.daysRemaining);
 
+  const recentActivity = [
+    ...recentSchoolAudits.map((l) => ({
+      id: l.id,
+      action: l.action,
+      details: l.details,
+      createdAt: l.createdAt.toISOString(),
+      createdMs: l.createdAt.getTime(),
+      schoolName: l.school?.name || 'Global',
+      schoolCode: l.school?.code || '-',
+      username: l.user?.username || 'System',
+      fullName: l.user?.fullName || 'System',
+      role: l.user?.role || 'SYSTEM',
+    })),
+    ...recentCreatorAudits.map((c) => ({
+      id: c.id,
+      action: c.action,
+      details: c.details,
+      createdAt: c.createdAt.toISOString(),
+      createdMs: c.createdAt.getTime(),
+      schoolName: c.school?.name || 'Creator Console',
+      schoolCode: c.school?.code || 'ROOT',
+      username: c.creator?.username || 'creator',
+      fullName: c.creator?.fullName || 'System Creator',
+      role: 'CREATOR',
+    })),
+  ]
+    .sort((a, b) => b.createdMs - a.createdMs)
+    .slice(0, 10)
+    .map(({ createdMs: _, ...item }) => item);
+
   return {
     totalSchools,
     activeSchools,
@@ -691,16 +864,6 @@ export async function getEnhancedCreatorStats() {
       studentCount: s._count.students,
       staffCount: s._count.users,
     })),
-    recentActivity: recentAuditLogs.map((l) => ({
-      id: l.id,
-      action: l.action,
-      details: l.details,
-      createdAt: l.createdAt.toISOString(),
-      schoolName: l.school?.name || (l.user?.role === 'CREATOR' ? 'Creator Console' : 'Global'),
-      schoolCode: l.school?.code || '-',
-      username: l.user?.username || 'System',
-      fullName: l.user?.fullName || 'System',
-      role: l.user?.role || 'SYSTEM',
-    })),
+    recentActivity,
   };
 }

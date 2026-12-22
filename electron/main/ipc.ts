@@ -1,5 +1,12 @@
 import { ipcMain, IpcMainInvokeEvent } from 'electron';
-import { login, logout, validateSession, createUser, hasPermission } from '../../server/services/auth.service';
+import {
+  login,
+  logout,
+  validateSession,
+  verifyActiveSessionToken,
+  createUser,
+  hasPermission,
+} from '../../server/services/auth.service';
 import { getDashboardStats } from '../../server/services/dashboard.service';
 import * as studentService from '../../server/services/student.service';
 import * as feeService from '../../server/services/fee.service';
@@ -64,6 +71,37 @@ function requireCreator(event: IpcMainInvokeEvent) {
   return session;
 }
 
+async function resolveVerifiedSession(
+  event: IpcMainInvokeEvent,
+  permission?: string,
+  action: CrudAction | 'write' = 'read',
+  requireSchoolContext = true
+): Promise<SessionData> {
+  const cached = getSession(event);
+  if (!cached) throw new Error('Not authenticated. Please login.');
+
+  const live = await verifyActiveSessionToken(cached.token);
+  if (!live) {
+    sessions.delete(event.sender.id);
+    throw new Error('Session expired or terminated. Please login again.');
+  }
+
+  cached.userId = live.userId;
+  cached.role = live.role;
+  cached.schoolId = live.schoolId;
+  cached.permissions = live.permissions;
+
+  if (requireSchoolContext && cached.role !== 'CREATOR' && !cached.schoolId) {
+    throw new Error('Access denied. School context is required.');
+  }
+
+  if (permission && !hasPermission(cached.role, permission, action, cached.permissions)) {
+    throw new Error('You do not have permission to perform this action.');
+  }
+
+  return cached;
+}
+
 function handle(
   channel: string,
   handler: IpcHandler,
@@ -72,11 +110,12 @@ function handle(
 ) {
   ipcMain.handle(channel, async (event, ...args) => {
     try {
-      if (channel !== 'auth:login' && channel !== 'auth:validate') {
+      if (channel !== 'auth:login' && channel !== 'auth:validate' && channel !== 'auth:logout') {
+        const isCreatorChannel = channel.startsWith('creator:');
         const session =
           channel === 'fees:reports' && args[0] === 'pending'
-            ? (() => {
-                const s = requireAuth(event);
+            ? await (async () => {
+                const s = await resolveVerifiedSession(event, undefined, 'read', true);
                 const canFees = hasPermission(s.role, 'fees', 'read', s.permissions);
                 const canReports = hasPermission(s.role, 'reports', 'read', s.permissions);
                 if (!canFees && !canReports) {
@@ -84,7 +123,12 @@ function handle(
                 }
                 return s;
               })()
-            : requireAuth(event, permission, action);
+            : await resolveVerifiedSession(event, permission, action, !isCreatorChannel);
+
+        if (isCreatorChannel && session.role !== 'CREATOR') {
+          throw new Error('Access denied. Creator role required.');
+        }
+
         const mappedFeature = featureService.CHANNEL_FEATURE_MAP[channel];
         if (mappedFeature && session.role !== 'CREATOR') {
           const effectiveSchoolId = getEffectiveSchoolId(event);
@@ -152,7 +196,7 @@ export function registerIpcHandlers(): void {
     const session = requireAuth(event, 'settings', 'create');
     const effectiveSchoolId = getEffectiveSchoolId(event);
     const schoolId = session.role === 'CREATOR' ? ((data as any)?.schoolId || effectiveSchoolId) : effectiveSchoolId;
-    const payload = { ...(data as object), schoolId };
+    const payload = { ...(data as object), schoolId, actorRole: session.role };
     return createUser(payload as Parameters<typeof createUser>[0]);
   });
 
@@ -402,7 +446,7 @@ export function registerIpcHandlers(): void {
   // Dashboard
   handle('dashboard:stats', async (event, academicYearId?: unknown) => {
     return getDashboardStats(academicYearId as string | undefined, getEffectiveSchoolId(event));
-  });
+  }, 'dashboard', 'read');
 
   // Students
   handle('students:list', async (event, filters?: unknown) =>
@@ -663,7 +707,8 @@ export function registerIpcHandlers(): void {
       id as string,
       data as Record<string, unknown>,
       session.userId,
-      getEffectiveSchoolId(event)
+      getEffectiveSchoolId(event),
+      session.role
     );
     // Sync active IPC session cache immediately if this user is logged in
     for (const [wcId, s] of sessions.entries()) {
@@ -683,7 +728,8 @@ export function registerIpcHandlers(): void {
     const res = await settingsService.deleteUser(
       id as string,
       session.userId,
-      getEffectiveSchoolId(event)
+      getEffectiveSchoolId(event),
+      session.role
     );
     for (const [wcId, s] of sessions.entries()) {
       if (s.userId === (id as string)) {
@@ -699,12 +745,12 @@ export function registerIpcHandlers(): void {
 
   // Notifications
   handle('notifications:list', async (event) => {
-    const session = getSession(event);
-    return settingsService.getNotifications(session?.userId, getEffectiveSchoolId(event));
+    const session = requireAuth(event);
+    return settingsService.getNotifications(session.userId, getEffectiveSchoolId(event));
   });
   handle('notifications:read', async (event, id: unknown) => {
-    requireAuth(event, 'notifications', 'update');
-    return settingsService.markNotificationRead(id as string);
+    const session = requireAuth(event, 'notifications', 'update');
+    return settingsService.markNotificationRead(id as string, session.userId, getEffectiveSchoolId(event));
   });
 
   // Backup & Files
@@ -749,17 +795,30 @@ export function registerIpcHandlers(): void {
     requireAuth(event, 'backup', 'read');
     return fileService.openFolder(folderPath as string);
   });
-  handle('files:save', async (_event, buffer: unknown, filename: unknown, subfolder: unknown) =>
-    fileService.saveFile(Buffer.from(buffer as ArrayBuffer), filename as string, subfolder as string));
-  handle('files:select', async (_event, filters?: unknown) =>
-    fileService.selectFile(filters as Parameters<typeof fileService.selectFile>[0]));
-  handle('files:copyToUploads', async (_event, srcPath: unknown, subfolder: unknown) =>
-    fileService.copyFileToUploads(srcPath as string, (subfolder as string) || 'documents'));
-  handle('files:getUploadsPath', async () => fileService.getUploadsPath());
-  handle('files:open', async (_event, filePath: unknown) =>
-    fileService.openFile(filePath as string));
-  handle('files:readDataUrl', async (_event, filePath: unknown) =>
-    fileService.readFileAsDataUrl(filePath as string));
+  handle('files:save', async (event, buffer: unknown, filename: unknown, subfolder: unknown) => {
+    requireAuth(event);
+    return fileService.saveFile(Buffer.from(buffer as ArrayBuffer), filename as string, subfolder as string);
+  });
+  handle('files:select', async (event, filters?: unknown) => {
+    requireAuth(event);
+    return fileService.selectFile(filters as Parameters<typeof fileService.selectFile>[0]);
+  });
+  handle('files:copyToUploads', async (event, srcPath: unknown, subfolder: unknown) => {
+    requireAuth(event);
+    return fileService.copyFileToUploads(srcPath as string, (subfolder as string) || 'documents');
+  });
+  handle('files:getUploadsPath', async (event) => {
+    requireAuth(event);
+    return fileService.getUploadsPath();
+  });
+  handle('files:open', async (event, filePath: unknown) => {
+    requireAuth(event);
+    return fileService.openFile(filePath as string);
+  });
+  handle('files:readDataUrl', async (event, filePath: unknown) => {
+    requireAuth(event);
+    return fileService.readFileAsDataUrl(filePath as string);
+  });
 
   // Exam Schedules & Admit Cards
   handle('exams:schedule:save', async (event, examId: unknown, schedule: unknown) => {

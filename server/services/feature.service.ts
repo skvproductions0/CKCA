@@ -1,5 +1,5 @@
 import { getPrismaClient } from '../database/client';
-import { createAuditLog } from './auth.service';
+import { createCreatorAuditLog } from './auth.service';
 
 export interface FeatureDefinition {
   id: string;
@@ -488,7 +488,7 @@ export async function updateSchoolFeature(
 
   invalidateFeatureCache(schoolId);
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'FEATURE_TOGGLED',
     'SchoolFeature',
@@ -548,7 +548,7 @@ export async function applyPlanPreset(
 
   invalidateFeatureCache(schoolId);
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'PLAN_APPLIED',
     'School',
@@ -590,7 +590,7 @@ export async function updateSchoolLimits(
 
   invalidateFeatureCache(schoolId);
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SCHOOL_LIMITS_UPDATED',
     'School',

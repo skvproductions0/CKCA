@@ -1,5 +1,5 @@
 import { getPrismaClient } from '../database/client';
-import { createAuditLog, hashPassword } from './auth.service';
+import { createAuditLog, hashPassword, validatePasswordStrength, SCHOOL_USER_ROLES } from './auth.service';
 import { getErrorMessage } from '../utils/helpers';
 import { checkSchoolLimits, getEffectiveSchoolFeatures } from './feature.service';
 import { scheduleLocalDataSync } from './localDataSync.service';
@@ -154,53 +154,100 @@ export async function getUsers(schoolId?: string) {
   }));
 }
 
-export async function updateUser(id: string, data: Record<string, unknown>, userId: string, schoolId?: string) {
+export async function updateUser(
+  id: string,
+  data: Record<string, unknown>,
+  userId: string,
+  schoolId?: string,
+  actorRole?: string
+) {
   const db = getPrismaClient();
 
   const targetUser = await db.user.findUnique({ where: { id } });
-  if (!targetUser) throw new Error('User not found.');
+  if (!targetUser || targetUser.deletedAt) throw new Error('User not found.');
 
   // Multi-school protection: Ensure user belongs to this school
-  if (schoolId && targetUser.schoolId && targetUser.schoolId !== schoolId) {
+  if (schoolId && targetUser.schoolId !== schoolId) {
     throw new Error('Access denied. You cannot modify users from another school.');
   }
 
   // Creator account cannot be edited, deleted, or locked by any other user
   if (targetUser.role === 'CREATOR') {
-    if (userId !== id) {
-      throw new Error('Creator account cannot be edited, locked, or deleted by any other user.');
-    }
-    if (data.isActive === false) {
-      throw new Error('Creator account cannot be deactivated or locked.');
+    throw new Error('Creator accounts cannot be modified through school user management.');
+  }
+
+  if (data.role === 'CREATOR') {
+    throw new Error('Creator role cannot be assigned through user management.');
+  }
+
+  // Resolve actor's authoritative role from DB when not explicitly provided
+  let resolvedActorRole = actorRole;
+  if (!resolvedActorRole) {
+    const actor = await db.user.findUnique({ where: { id: userId }, select: { role: true } });
+    if (actor) {
+      resolvedActorRole = actor.role;
+    } else {
+      const creator = await db.creatorAccount.findUnique({ where: { id: userId }, select: { id: true } });
+      if (creator) resolvedActorRole = 'CREATOR';
     }
   }
 
-  if (data.role === 'CREATOR' && targetUser.role !== 'CREATOR') {
-    throw new Error('Creator role cannot be assigned through user management.');
+  const isPrivilegedRoot = resolvedActorRole === 'CREATOR' || resolvedActorRole === 'SUPER_ADMIN';
+
+  // Prevent lower-privileged roles from modifying Super Admin accounts or promoting to Super Admin
+  if (!isPrivilegedRoot) {
+    if (targetUser.role === 'SUPER_ADMIN') {
+      throw new Error('Access denied. Only Creator or Super Admin can modify Super Admin accounts.');
+    }
+    if (data.role === 'SUPER_ADMIN') {
+      throw new Error('Access denied. Only Creator or Super Admin can assign the Super Admin role.');
+    }
+  }
+
+  // Prevent self-privilege escalation or self-deactivation
+  if (targetUser.id === userId) {
+    if (typeof data.role === 'string' && data.role !== targetUser.role) {
+      throw new Error('You cannot change your own role.');
+    }
+    if (data.permissions !== undefined) {
+      throw new Error('You cannot modify your own permissions.');
+    }
+    if (data.isActive === false || data.isLocked === true) {
+      throw new Error('You cannot deactivate or lock your own account.');
+    }
   }
 
   type UserUpdateInput = Parameters<typeof db.user.update>[0]['data'];
   const updateData: Record<string, unknown> = {};
   if (typeof data.fullName === 'string' && data.fullName.trim()) updateData.fullName = data.fullName.trim();
   if (typeof data.email === 'string' && data.email.trim()) updateData.email = data.email.trim();
-  if (typeof data.role === 'string') updateData.role = data.role;
+  if (typeof data.role === 'string') {
+    if (!SCHOOL_USER_ROLES.has(data.role)) {
+      throw new Error(`Invalid user role "${data.role}".`);
+    }
+    updateData.role = data.role;
+  }
   if (typeof data.isActive === 'boolean') updateData.isActive = data.isActive;
   if (typeof data.isLocked === 'boolean') updateData.isLocked = data.isLocked;
   if (data.lockReason !== undefined) updateData.lockReason = data.lockReason ? String(data.lockReason) : null;
   if (typeof data.forcePasswordChange === 'boolean') updateData.forcePasswordChange = data.forcePasswordChange;
-  if (typeof data.password === 'string' && data.password.trim()) {
-    if (data.password.trim().length < 6) {
-      throw new Error('Password must be at least 6 characters.');
-    }
-    updateData.passwordHash = await hashPassword(data.password.trim());
+
+  let passwordChanged = false;
+  if (typeof data.password === 'string' && data.password.length > 0) {
+    const validatedPassword = validatePasswordStrength(data.password);
+    updateData.passwordHash = await hashPassword(validatedPassword);
+    passwordChanged = true;
   }
+
   const effectiveRole = typeof data.role === 'string' ? data.role : targetUser.role;
   if (data.permissions === null) {
     updateData.permissionsJson = null;
   } else if (data.permissions && typeof data.permissions === 'object') {
-    updateData.permissionsJson = JSON.stringify(
-      normalizePermissionsMap(data.permissions, effectiveRole)
-    );
+    const normalizedPerms = normalizePermissionsMap(data.permissions, effectiveRole);
+    if (!isPrivilegedRoot && (normalizedPerms.settings?.create || normalizedPerms.settings?.update || normalizedPerms.settings?.delete)) {
+      throw new Error('Access denied. Only Creator or Super Admin can grant user-management settings permissions.');
+    }
+    updateData.permissionsJson = JSON.stringify(normalizedPerms);
   }
 
   const user = await db.user.update({
@@ -211,6 +258,12 @@ export async function updateUser(id: string, data: Record<string, unknown>, user
       role: true, permissionsJson: true, isActive: true, lastLoginAt: true, createdAt: true,
     },
   });
+
+  // Revoke active sessions if user was deactivated, locked, or had their password changed
+  if (passwordChanged || data.isActive === false || data.isLocked === true) {
+    await db.session.deleteMany({ where: { userId: id } });
+  }
+
   await createAuditLog(userId, 'USER_UPDATED', 'User', id, `Updated user: ${user.username}`, targetUser.schoolId);
   const { permissionsJson, ...safeUser } = user;
   return {
@@ -220,7 +273,7 @@ export async function updateUser(id: string, data: Record<string, unknown>, user
   };
 }
 
-export async function deleteUser(id: string, actorUserId: string, schoolId?: string) {
+export async function deleteUser(id: string, actorUserId: string, schoolId?: string, actorRole?: string) {
   const db = getPrismaClient();
   const targetUser = await db.user.findUnique({ where: { id } });
   if (!targetUser || targetUser.deletedAt) throw new Error('User not found.');
@@ -230,8 +283,22 @@ export async function deleteUser(id: string, actorUserId: string, schoolId?: str
   if (targetUser.id === actorUserId) {
     throw new Error('You cannot delete your own account.');
   }
-  if (schoolId && targetUser.schoolId && targetUser.schoolId !== schoolId) {
+  if (schoolId && targetUser.schoolId !== schoolId) {
     throw new Error('Access denied. You cannot delete users from another school.');
+  }
+
+  let resolvedActorRole = actorRole;
+  if (!resolvedActorRole) {
+    const actor = await db.user.findUnique({ where: { id: actorUserId }, select: { role: true } });
+    if (actor) {
+      resolvedActorRole = actor.role;
+    } else {
+      const creator = await db.creatorAccount.findUnique({ where: { id: actorUserId }, select: { id: true } });
+      if (creator) resolvedActorRole = 'CREATOR';
+    }
+  }
+  if (targetUser.role === 'SUPER_ADMIN' && resolvedActorRole !== 'CREATOR' && resolvedActorRole !== 'SUPER_ADMIN') {
+    throw new Error('Access denied. Only Creator or Super Admin can delete Super Admin accounts.');
   }
 
   await db.$transaction(async (tx) => {
@@ -288,8 +355,16 @@ export async function getNotifications(userId?: string, schoolId?: string) {
   });
 }
 
-export async function markNotificationRead(id: string) {
+export async function markNotificationRead(id: string, userId?: string, schoolId?: string) {
   const db = getPrismaClient();
+  const existing = await db.notification.findUnique({ where: { id } });
+  if (!existing) throw new Error('Notification not found.');
+  if (schoolId && existing.schoolId && existing.schoolId !== schoolId) {
+    throw new Error('Access denied. Notification belongs to another school.');
+  }
+  if (userId && existing.userId && existing.userId !== userId) {
+    throw new Error('Access denied. Notification belongs to another user.');
+  }
   const updated = await db.notification.update({ where: { id }, data: { isRead: true } });
   scheduleLocalDataSync();
   return updated;

@@ -13,14 +13,68 @@ import {
 
 export type Role = 'CREATOR' | 'SUPER_ADMIN' | 'PRINCIPAL' | 'ACCOUNTANT' | 'TEACHER' | 'RECEPTIONIST';
 
+export const SCHOOL_USER_ROLES: ReadonlySet<string> = new Set([
+  'SUPER_ADMIN',
+  'PRINCIPAL',
+  'ACCOUNTANT',
+  'TEACHER',
+  'RECEPTIONIST',
+]);
+
 const SALT_ROUNDS = 12;
 const SESSION_DURATION_MS = 8 * 60 * 60 * 1000; // 8 hours
+const MAX_AUTH_FAILURES = 5;
+const AUTH_LOCKOUT_MS = 60 * 1000; // 60 seconds cooldown after 5 consecutive failures
+
+const failedAuthAttempts = new Map<string, { count: number; lockedUntil: number }>();
+
+export function assertNotRateLimited(key: string): void {
+  const entry = failedAuthAttempts.get(key);
+  if (!entry) return;
+  if (Date.now() < entry.lockedUntil) {
+    const secs = Math.max(1, Math.ceil((entry.lockedUntil - Date.now()) / 1000));
+    throw new Error(`Too many failed password attempts. Please wait ${secs}s and try again.`);
+  }
+  if (entry.lockedUntil > 0 && Date.now() >= entry.lockedUntil) {
+    failedAuthAttempts.delete(key);
+  }
+}
+
+export function recordFailedAuthAttempt(key: string): void {
+  const current = failedAuthAttempts.get(key) || { count: 0, lockedUntil: 0 };
+  const nextCount = current.count + 1;
+  failedAuthAttempts.set(key, {
+    count: nextCount,
+    lockedUntil: nextCount >= MAX_AUTH_FAILURES ? Date.now() + AUTH_LOCKOUT_MS : 0,
+  });
+}
+
+export function clearFailedAuthAttempts(key: string): void {
+  failedAuthAttempts.delete(key);
+}
+
+export function validatePasswordStrength(password: unknown, label: string = 'Password'): string {
+  if (typeof password !== 'string' || password.length === 0 || password.trim().length === 0) {
+    throw new Error(`${label} is required.`);
+  }
+  if (password.length < 6) {
+    throw new Error(`${label} must be at least 6 characters.`);
+  }
+  if (Buffer.byteLength(password, 'utf8') > 72) {
+    throw new Error(`${label} must not exceed 72 bytes.`);
+  }
+  return password;
+}
 
 export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, SALT_ROUNDS);
+  const validated = validatePasswordStrength(password);
+  return bcrypt.hash(validated, SALT_ROUNDS);
 }
 
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+  if (typeof password !== 'string' || !password || typeof hash !== 'string' || !hash) {
+    return false;
+  }
   return bcrypt.compare(password, hash);
 }
 
@@ -31,103 +85,162 @@ export async function login(
   clientMetadata?: { device?: string; ipAddress?: string }
 ) {
   const db = getPrismaClient();
+  const normalizedUsername = typeof username === 'string' ? username.trim() : '';
+  if (!normalizedUsername || typeof password !== 'string' || !password) {
+    throw new Error('Username and password are required.');
+  }
 
-  // First, check if logging in as CREATOR (Creator logs in without a school code)
-  const creatorUser = await db.user.findFirst({
+  // Creator authenticates against the isolated CreatorAccount table (without a school code)
+  if (!schoolCode || !schoolCode.trim()) {
+    const rateKey = `creator:${normalizedUsername.toLowerCase()}`;
+    assertNotRateLimited(rateKey);
+
+    const creatorAccount = await db.creatorAccount.findFirst({
+      where: {
+        OR: [{ username: normalizedUsername }, { email: normalizedUsername }],
+        isActive: true,
+        deletedAt: null,
+      },
+    });
+
+    const valid = creatorAccount
+      ? await verifyPassword(password, creatorAccount.passwordHash)
+      : false;
+    if (!creatorAccount || !valid) {
+      recordFailedAuthAttempt(rateKey);
+      throw new Error('Invalid username or password.');
+    }
+    clearFailedAuthAttempts(rateKey);
+
+    const token = uuidv4();
+    const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
+
+    await db.creatorSession.create({
+      data: {
+        creatorId: creatorAccount.id,
+        token,
+        expiresAt,
+        device: clientMetadata?.device || 'Desktop Client (Windows)',
+        ipAddress: clientMetadata?.ipAddress || '127.0.0.1',
+        lastActiveAt: new Date(),
+      },
+    });
+
+    await db.creatorAccount.update({
+      where: { id: creatorAccount.id },
+      data: { lastLoginAt: new Date() },
+    });
+
+    await createCreatorAuditLog(
+      creatorAccount.id,
+      'LOGIN',
+      'CreatorAccount',
+      creatorAccount.id,
+      `Creator ${creatorAccount.username} logged in (Creator Portal)`
+    );
+
+    const { passwordHash: _, ...safeCreator } = creatorAccount;
+    const permissions = parseUserPermissions('CREATOR', null);
+    return {
+      user: {
+        ...safeCreator,
+        role: 'CREATOR' as Role,
+        schoolId: null,
+        isLocked: false,
+        lockReason: null,
+        forcePasswordChange: false,
+        permissions,
+      },
+      token,
+      expiresAt,
+      school: null,
+    };
+  }
+
+  // Non-Creator login: Check global system maintenance mode
+  const inMaintenance = await isMaintenanceModeActive();
+  if (inMaintenance) {
+    const msg = await getMaintenanceMessage();
+    throw new Error(msg || 'System is currently undergoing scheduled maintenance. Please try again shortly.');
+  }
+
+  const normalizedSchoolCode = schoolCode.trim().toUpperCase();
+  const rateKey = `school:${normalizedSchoolCode}:${normalizedUsername.toLowerCase()}`;
+  assertNotRateLimited(rateKey);
+
+  const school = await db.school.findFirst({
     where: {
-      OR: [{ username }, { email: username }],
-      role: 'CREATOR',
-      isActive: true,
+      code: normalizedSchoolCode,
       deletedAt: null,
     },
   });
 
-  let user = creatorUser;
-  let activeSchool: any = null;
+  if (!school) {
+    recordFailedAuthAttempt(rateKey);
+    throw new Error(`School with code "${schoolCode}" not found.`);
+  }
 
-  if (!user) {
-    // Non-Creator login: Check global system maintenance mode
-    const inMaintenance = await isMaintenanceModeActive();
-    if (inMaintenance) {
-      const msg = await getMaintenanceMessage();
-      throw new Error(msg || 'System is currently undergoing scheduled maintenance. Please try again shortly.');
-    }
+  if (school.status === 'SUSPENDED') {
+    throw new Error('This school account has been suspended. Please contact your system administrator.');
+  }
 
-    // Non-Creator login: school code is mandatory
-    if (!schoolCode || !schoolCode.trim()) {
-      throw new Error('Please enter your School Code to sign in.');
-    }
+  if (school.status === 'ARCHIVED') {
+    throw new Error('This school account has been archived.');
+  }
 
-    const school = await db.school.findFirst({
-      where: {
-        code: schoolCode.trim().toUpperCase(),
-        deletedAt: null,
-      },
-    });
+  if (school.maintenanceMode) {
+    throw new Error(school.maintenanceMessage || 'School is currently under maintenance. Please try again later.');
+  }
 
-    if (!school) {
-      throw new Error(`School with code "${schoolCode}" not found.`);
-    }
-
-    if (school.status === 'SUSPENDED') {
-      throw new Error('This school account has been suspended. Please contact your system administrator.');
-    }
-
-    if (school.status === 'ARCHIVED') {
-      throw new Error('This school account has been archived.');
-    }
-
-    if (school.maintenanceMode) {
-      throw new Error(school.maintenanceMessage || 'School is currently under maintenance. Please try again later.');
-    }
-
-    let licenseWarning: string | null = null;
-    if (school.licenseExpiresAt) {
-      const msRemaining = new Date(school.licenseExpiresAt).getTime() - Date.now();
-      const daysRemaining = Math.ceil(msRemaining / (1000 * 60 * 60 * 24));
-      if (daysRemaining < 0) {
-        throw new Error(
-          `School licence has expired on ${new Date(school.licenseExpiresAt).toLocaleDateString(
-            'en-IN'
-          )}. Please contact system administrator.`
-        );
-      }
-      if (daysRemaining <= 30) {
-        licenseWarning = `School licence will expire in ${daysRemaining} day(s) on ${new Date(
-          school.licenseExpiresAt
-        ).toLocaleDateString('en-IN')}. Please renew your licence promptly.`;
-      }
-    }
-
-    activeSchool = { ...school, licenseWarning };
-
-    // Look up user within this school
-    user = await db.user.findFirst({
-      where: {
-        schoolId: school.id,
-        OR: [{ username }, { email: username }],
-        deletedAt: null,
-      },
-      include: { school: true },
-    });
-
-    if (!user) {
-      throw new Error('Invalid username or password for this school.');
-    }
-
-    if (!user.isActive || user.isLocked) {
+  let licenseWarning: string | null = null;
+  if (school.licenseExpiresAt) {
+    const msRemaining = new Date(school.licenseExpiresAt).getTime() - Date.now();
+    const daysRemaining = Math.ceil(msRemaining / (1000 * 60 * 60 * 24));
+    if (daysRemaining < 0) {
       throw new Error(
-        user.lockReason
-          ? `Account is locked: ${user.lockReason}`
-          : 'Your account has been locked or deactivated. Please contact your system administrator.'
+        `School licence has expired on ${new Date(school.licenseExpiresAt).toLocaleDateString(
+          'en-IN'
+        )}. Please contact system administrator.`
       );
     }
+    if (daysRemaining <= 30) {
+      licenseWarning = `School licence will expire in ${daysRemaining} day(s) on ${new Date(
+        school.licenseExpiresAt
+      ).toLocaleDateString('en-IN')}. Please renew your licence promptly.`;
+    }
+  }
+
+  const activeSchool = { ...school, licenseWarning };
+
+  // Look up school staff / Super Admin within this school
+  const user = await db.user.findFirst({
+    where: {
+      schoolId: school.id,
+      OR: [{ username: normalizedUsername }, { email: normalizedUsername }],
+      deletedAt: null,
+    },
+    include: { school: true },
+  });
+
+  if (!user) {
+    recordFailedAuthAttempt(rateKey);
+    throw new Error('Invalid username or password for this school.');
+  }
+
+  if (!user.isActive || user.isLocked) {
+    throw new Error(
+      user.lockReason
+        ? `Account is locked: ${user.lockReason}`
+        : 'Your account has been locked or deactivated. Please contact your system administrator.'
+    );
   }
 
   const valid = await verifyPassword(password, user.passwordHash);
   if (!valid) {
+    recordFailedAuthAttempt(rateKey);
     throw new Error('Invalid username or password.');
   }
+  clearFailedAuthAttempts(rateKey);
 
   const token = uuidv4();
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
@@ -153,7 +266,7 @@ export async function login(
     'LOGIN',
     'User',
     user.id,
-    `User ${user.username} logged in${activeSchool ? ` to ${activeSchool.name}` : ' (Creator Portal)'}`,
+    `User ${user.username} logged in to ${activeSchool.name}`,
     user.schoolId
   );
 
@@ -168,11 +281,56 @@ export async function logout(token: string) {
   if (session) {
     await createAuditLog(session.userId, 'LOGOUT', 'User', session.userId, 'User logged out');
     await db.session.delete({ where: { token } });
+    return;
+  }
+
+  const creatorSession = await db.creatorSession.findUnique({ where: { token } });
+  if (creatorSession) {
+    await createCreatorAuditLog(
+      creatorSession.creatorId,
+      'LOGOUT',
+      'CreatorAccount',
+      creatorSession.creatorId,
+      'Creator logged out'
+    );
+    await db.creatorSession.delete({ where: { token } });
   }
 }
 
 export async function validateSession(token: string) {
   const db = getPrismaClient();
+
+  const creatorSession = await db.creatorSession.findUnique({
+    where: { token },
+    include: { creator: true },
+  });
+  if (creatorSession) {
+    if (creatorSession.expiresAt < new Date()) {
+      await db.creatorSession.delete({ where: { token } });
+      return null;
+    }
+    if (!creatorSession.creator.isActive || creatorSession.creator.deletedAt) {
+      return null;
+    }
+
+    db.creatorSession.update({
+      where: { token },
+      data: { lastActiveAt: new Date() },
+    }).catch(() => {});
+
+    const { passwordHash: _, ...safeCreator } = creatorSession.creator;
+    return {
+      ...safeCreator,
+      role: 'CREATOR' as Role,
+      schoolId: null,
+      school: null,
+      isLocked: false,
+      lockReason: null,
+      forcePasswordChange: false,
+      permissions: parseUserPermissions('CREATOR', null),
+    };
+  }
+
   const session = await db.session.findUnique({
     where: { token },
     include: {
@@ -191,20 +349,18 @@ export async function validateSession(token: string) {
     return null;
   }
 
-  // If system maintenance mode is active, non-Creator sessions are invalidated
-  if (session.user.role !== 'CREATOR') {
-    const inMaintenance = await isMaintenanceModeActive();
-    if (inMaintenance) {
-      return null;
-    }
-    // If user's school is suspended or archived, invalidate session
-    if (session.user.school && session.user.school.status !== 'ACTIVE') {
-      return null;
-    }
-    // If user's school licence has expired, block non-creator session
-    if (session.user.school?.licenseExpiresAt && new Date(session.user.school.licenseExpiresAt) < new Date()) {
-      return null;
-    }
+  // If system maintenance mode is active, school user sessions are invalidated
+  const inMaintenance = await isMaintenanceModeActive();
+  if (inMaintenance) {
+    return null;
+  }
+  // If user's school is suspended or archived, invalidate session
+  if (session.user.school && session.user.school.status !== 'ACTIVE') {
+    return null;
+  }
+  // If user's school licence has expired, block session
+  if (session.user.school?.licenseExpiresAt && new Date(session.user.school.licenseExpiresAt) < new Date()) {
+    return null;
   }
 
   // Update last active time (non-blocking)
@@ -218,16 +374,111 @@ export async function validateSession(token: string) {
   return { ...safeUser, permissions };
 }
 
+/**
+ * Verifies an active IPC session token directly against the database so
+ * force-logouts, account locks, school suspensions, and role/permission edits
+ * take effect immediately on the backend.
+ */
+export async function verifyActiveSessionToken(token: string): Promise<{
+  userId: string;
+  role: Role;
+  schoolId: string | null;
+  permissions: UserPermissionsMap;
+} | null> {
+  if (!token) return null;
+  const db = getPrismaClient();
+
+  const creatorSession = await db.creatorSession.findUnique({
+    where: { token },
+    include: { creator: { select: { id: true, isActive: true, deletedAt: true } } },
+  });
+  if (creatorSession) {
+    if (
+      creatorSession.expiresAt < new Date() ||
+      !creatorSession.creator.isActive ||
+      creatorSession.creator.deletedAt
+    ) {
+      await db.creatorSession.deleteMany({ where: { token } }).catch(() => {});
+      return null;
+    }
+    return {
+      userId: creatorSession.creator.id,
+      role: 'CREATOR',
+      schoolId: null,
+      permissions: parseUserPermissions('CREATOR', null),
+    };
+  }
+
+  const session = await db.session.findUnique({
+    where: { token },
+    include: {
+      user: {
+        select: {
+          id: true,
+          role: true,
+          schoolId: true,
+          permissionsJson: true,
+          isActive: true,
+          isLocked: true,
+          deletedAt: true,
+          school: {
+            select: { status: true, maintenanceMode: true, licenseExpiresAt: true },
+          },
+        },
+      },
+    },
+  });
+
+  if (!session || session.expiresAt < new Date()) {
+    if (session) await db.session.deleteMany({ where: { token } }).catch(() => {});
+    return null;
+  }
+
+  const u = session.user;
+  if (!u.isActive || u.isLocked || u.deletedAt) {
+    return null;
+  }
+  if (await isMaintenanceModeActive()) {
+    return null;
+  }
+  if (u.school) {
+    if (u.school.status !== 'ACTIVE') return null;
+    if (u.school.licenseExpiresAt && new Date(u.school.licenseExpiresAt) < new Date()) {
+      return null;
+    }
+  }
+
+  return {
+    userId: u.id,
+    role: u.role as Role,
+    schoolId: u.schoolId || null,
+    permissions: parseUserPermissions(u.role, u.permissionsJson),
+  };
+}
+
 export async function updateUserPassword(userId: string, newPassword: string) {
   const db = getPrismaClient();
   const passwordHash = await hashPassword(newPassword);
-  const updated = await db.user.update({
+
+  const creator = await db.creatorAccount.findUnique({ where: { id: userId } });
+  if (creator) {
+    await db.creatorAccount.update({
+      where: { id: userId },
+      data: { passwordHash },
+    });
+    await db.creatorSession.deleteMany({ where: { creatorId: userId } });
+    await createCreatorAuditLog(userId, 'PASSWORD_CHANGED', 'CreatorAccount', userId, 'Creator updated their password');
+    return { success: true };
+  }
+
+  await db.user.update({
     where: { id: userId },
     data: {
       passwordHash,
       forcePasswordChange: false,
     },
   });
+  await db.session.deleteMany({ where: { userId } });
   await createAuditLog(userId, 'PASSWORD_CHANGED', 'User', userId, 'User updated their password');
   return { success: true };
 }
@@ -240,29 +491,50 @@ export async function createUser(data: {
   role: Role;
   schoolId?: string | null;
   permissions?: UserPermissionsMap | null;
+  actorRole?: string;
 }) {
   if (data.role === 'CREATOR') {
     throw new Error('Creator account cannot be created from the UI.');
   }
+  if (!SCHOOL_USER_ROLES.has(data.role)) {
+    throw new Error(`Invalid user role "${data.role}".`);
+  }
+  if (
+    data.role === 'SUPER_ADMIN' &&
+    data.actorRole &&
+    data.actorRole !== 'CREATOR' &&
+    data.actorRole !== 'SUPER_ADMIN'
+  ) {
+    throw new Error('Access denied. Only Creator or Super Admin can create Super Admin accounts.');
+  }
+
   const username = data.username?.trim();
   const email = data.email?.trim();
   const fullName = data.fullName?.trim();
-  const password = data.password?.trim();
-  if (!username || !email || !fullName || !password || password.length < 6) {
-    throw new Error('Username, Full Name, Email, and Password (min 6 chars) are required.');
+  if (!username || !email || !fullName) {
+    throw new Error('Username, Full Name, and Email are required.');
   }
+  const password = validatePasswordStrength(data.password);
+
   if (data.schoolId) {
     await checkSchoolLimits(data.schoolId, 'STAFF');
   }
   const db = getPrismaClient();
-  const existing = await db.user.findFirst({
-    where: {
-      OR: [{ username }, { email }],
-    },
-    select: { id: true, username: true, email: true },
-  });
-  if (existing) {
-    if (existing.username.toLowerCase() === username.toLowerCase()) {
+  const [existingUser, existingCreator] = await Promise.all([
+    db.user.findFirst({
+      where: { OR: [{ username }, { email }] },
+      select: { id: true, username: true, email: true },
+    }),
+    db.creatorAccount.findFirst({
+      where: { OR: [{ username }, { email }] },
+      select: { id: true },
+    }),
+  ]);
+  if (existingCreator) {
+    throw new Error('Username or email is reserved.');
+  }
+  if (existingUser) {
+    if (existingUser.username.toLowerCase() === username.toLowerCase()) {
       throw new Error(`Username "${username}" is already taken.`);
     }
     throw new Error(`Email "${email}" is already registered.`);
@@ -292,6 +564,43 @@ export async function createUser(data: {
   };
 }
 
+export async function createCreatorAuditLog(
+  creatorId: string | null | undefined,
+  action: string,
+  entity?: string,
+  entityId?: string,
+  details?: string,
+  schoolId?: string | null,
+  ipAddress?: string | null
+) {
+  try {
+    const db = getPrismaClient();
+    let validCreatorId: string | null = null;
+    if (creatorId) {
+      const creator = await db.creatorAccount.findUnique({ where: { id: creatorId } });
+      if (creator) {
+        validCreatorId = creator.id;
+      }
+    }
+    await db.creatorAuditLog.create({
+      data: {
+        creatorId: validCreatorId,
+        schoolId: schoolId || null,
+        action,
+        entity,
+        entityId,
+        details,
+        ipAddress: ipAddress || null,
+      },
+    });
+    import('./localDataSync.service')
+      .then((m) => m.scheduleLocalDataSync())
+      .catch(() => {});
+  } catch {
+    // Non-blocking audit log failure
+  }
+}
+
 export async function createAuditLog(
   userId: string | null | undefined,
   action: string,
@@ -310,6 +619,13 @@ export async function createAuditLog(
         validUserId = user.id;
         if (!resolvedSchoolId && user.schoolId) {
           resolvedSchoolId = user.schoolId;
+        }
+      } else {
+        // If actor is a Creator (e.g. managing a school in impersonation mode), log to CreatorAuditLog
+        const creator = await db.creatorAccount.findUnique({ where: { id: userId } });
+        if (creator) {
+          await createCreatorAuditLog(creator.id, action, entity, entityId, details, schoolId);
+          return;
         }
       }
     }
