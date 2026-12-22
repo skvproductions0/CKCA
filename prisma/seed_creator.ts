@@ -4,14 +4,13 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log("👑 Seeding Creator account...");
+  console.log("👑 Seeding Creator account (separate CreatorAccount table)...");
 
   const passwordHash = await bcrypt.hash("Creator@2026!", 12);
 
-  const creator = await prisma.user.upsert({
+  const creator = await prisma.creatorAccount.upsert({
     where: { username: "creator" },
     update: {
-      role: "CREATOR",
       isActive: true,
       deletedAt: null,
     },
@@ -20,15 +19,17 @@ async function main() {
       email: "creator@ckcareeracademy.com",
       passwordHash,
       fullName: "System Creator & Owner",
-      role: "CREATOR",
       isActive: true,
     },
   });
 
+  // Remove any legacy CREATOR rows from school User table if present
+  await prisma.user.deleteMany({ where: { role: "CREATOR" } });
+
   console.log(`✅ Creator account ready:`);
   console.log(`   Username: ${creator.username}`);
   console.log(`   Email:    ${creator.email}`);
-  console.log(`   Role:     ${creator.role}`);
+  console.log(`   Table:    CreatorAccount`);
   console.log(`   Password: Creator@2026!`);
 }
 

@@ -1,6 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { getDatabasePath, getPrismaClient } from '../database/client';
+import {
+  getDatabasePath,
+  getPrismaClient,
+  ensureCreatorSeparationTables,
+  migrateLegacyCreatorData,
+} from '../database/client';
 import { getUploadsPath, resolveLocalDataPath } from './file.service';
 
 export interface LocalDataSyncResult {
@@ -1120,26 +1125,33 @@ async function syncGlobalScope(
   const globalDir = path.join(localDataPath, '_global');
   clearAndEnsureDir(globalDir);
 
-  const [schools, creatorUsers, systemConfigs, globalAuditLogs] = await Promise.all([
+  const [schools, creatorAccounts, systemConfigs, globalAuditLogs, creatorAuditLogs] = await Promise.all([
     db.school.findMany({ orderBy: { createdAt: 'asc' } }),
-    db.user.findMany({
-      where: { role: 'CREATOR' },
+    db.creatorAccount.findMany({
       select: {
         id: true,
         username: true,
         email: true,
         fullName: true,
-        role: true,
         isActive: true,
         lastLoginAt: true,
         createdAt: true,
         updatedAt: true,
+        deletedAt: true,
       },
+      orderBy: { createdAt: 'asc' },
     }),
     db.systemConfig.findMany({ orderBy: { key: 'asc' } }),
     db.auditLog.findMany({
       where: { schoolId: null },
       include: { user: { select: { id: true, username: true, fullName: true, role: true } } },
+      orderBy: { createdAt: 'desc' },
+    }),
+    db.creatorAuditLog.findMany({
+      include: {
+        creator: { select: { id: true, username: true, fullName: true } },
+        school: { select: { id: true, name: true, code: true } },
+      },
       orderBy: { createdAt: 'desc' },
     }),
   ]);
@@ -1149,9 +1161,14 @@ async function syncGlobalScope(
     schools,
   });
 
-  writeJsonFile(path.join(globalDir, 'creator-users.json'), {
-    total: creatorUsers.length,
-    users: creatorUsers,
+  writeJsonFile(path.join(globalDir, 'creator-accounts.json'), {
+    total: creatorAccounts.length,
+    accounts: creatorAccounts,
+  });
+
+  writeJsonFile(path.join(globalDir, 'creator-audit-logs.json'), {
+    total: creatorAuditLogs.length,
+    logs: creatorAuditLogs,
   });
 
   writeJsonFile(path.join(globalDir, 'system-config.json'), {
@@ -1165,7 +1182,7 @@ async function syncGlobalScope(
   });
 
   writeJsonFile(path.join(globalDir, 'manifest.json'), {
-    schemaVersion: 2,
+    schemaVersion: 3,
     syncedAt,
     localDataPath,
     isCustomPath,
@@ -1283,11 +1300,11 @@ async function runSyncInternal(): Promise<LocalDataSyncResult> {
         '  - users/             -> Staff account metadata JSON',
         '  - notifications/     -> Notifications JSON',
         '  - audit-logs/        -> Monthly & latest audit logs JSON',
-        '  - _global/           -> Global schools list, system config & sync manifest JSON',
+        '  - _global/           -> Global schools list, creator accounts/audit logs, system config & sync manifest JSON',
       ].join('\n')
       : [
         '  - schools/<SchoolName>__<Code>/ -> Complete JSON data folders per school',
-        '  - _global/                      -> Global schools list, system config & sync manifest JSON',
+        '  - _global/                      -> Global schools list, creator accounts/audit logs, system config & sync manifest JSON',
       ].join('\n'),
     '',
     `Summary: ${totals.studentsCount} active students | ${totals.teachersCount} active teachers | ${totals.classesCount} active classes | ${totals.admissionsCount} admissions | ${totals.paymentsCount} payments | ${totals.attendanceCount} attendance records | ${totals.examsCount} exams | ${totals.resultsCount} results`,
@@ -1321,6 +1338,9 @@ export interface JsonBackupPayload {
   attachments?: JsonBackupAttachment[];
   tables: {
     systemConfigs: unknown[];
+    creatorAccounts?: unknown[];
+    creatorSessions?: unknown[];
+    creatorAuditLogs?: unknown[];
     schools: unknown[];
     users: unknown[];
     sessions: unknown[];
@@ -1506,6 +1526,9 @@ export async function exportFullJsonSnapshot(filePath: string): Promise<string> 
   const db = getPrismaClient();
   const [
     systemConfigs,
+    creatorAccounts,
+    creatorSessions,
+    creatorAuditLogs,
     schools,
     users,
     sessions,
@@ -1537,6 +1560,9 @@ export async function exportFullJsonSnapshot(filePath: string): Promise<string> 
     expenses,
   ] = await Promise.all([
     db.systemConfig.findMany(),
+    db.creatorAccount.findMany(),
+    db.creatorSession.findMany(),
+    db.creatorAuditLog.findMany(),
     db.school.findMany(),
     db.user.findMany(),
     db.session.findMany(),
@@ -1579,11 +1605,14 @@ export async function exportFullJsonSnapshot(filePath: string): Promise<string> 
 
   const payload: JsonBackupPayload = {
     format: 'ckca-json-backup',
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     attachments,
     tables: {
       systemConfigs,
+      creatorAccounts,
+      creatorSessions,
+      creatorAuditLogs,
       schools,
       users,
       sessions,
@@ -1683,9 +1712,14 @@ export async function restoreFullJsonSnapshot(backupPath: string): Promise<void>
   const remappedAdmissions = remapFields(t.admissions as Record<string, unknown>[], ['photoPath']);
   const remappedDocuments = remapFields(t.documents as Record<string, unknown>[], ['filePath']);
 
+  await ensureCreatorSeparationTables();
+
   await db.$transaction(
     async (tx) => {
       // Delete in reverse foreign-key order
+      await tx.creatorAuditLog.deleteMany();
+      await tx.creatorSession.deleteMany();
+      await tx.creatorAccount.deleteMany();
       await tx.timetableSlot.deleteMany();
       await tx.salaryPayment.deleteMany();
       await tx.expense.deleteMany();
@@ -1719,6 +1753,12 @@ export async function restoreFullJsonSnapshot(backupPath: string): Promise<void>
 
       // Insert in forward foreign-key order
       await insertInChunks(t.systemConfigs as any[], (data) => tx.systemConfig.createMany({ data }));
+      if (Array.isArray(t.creatorAccounts)) {
+        await insertInChunks(t.creatorAccounts as any[], (data) => tx.creatorAccount.createMany({ data }));
+      }
+      if (Array.isArray(t.creatorSessions)) {
+        await insertInChunks(t.creatorSessions as any[], (data) => tx.creatorSession.createMany({ data }));
+      }
       await insertInChunks(remappedSchools as any[], (data) => tx.school.createMany({ data }));
       await insertInChunks(t.users as any[], (data) => tx.user.createMany({ data }));
       await insertInChunks(t.sessions as any[], (data) => tx.session.createMany({ data }));
@@ -1743,6 +1783,9 @@ export async function restoreFullJsonSnapshot(backupPath: string): Promise<void>
       await insertInChunks(remappedDocuments as any[], (data) => tx.document.createMany({ data }));
       await insertInChunks(t.notifications as any[], (data) => tx.notification.createMany({ data }));
       await insertInChunks(t.auditLogs as any[], (data) => tx.auditLog.createMany({ data }));
+      if (Array.isArray(t.creatorAuditLogs)) {
+        await insertInChunks(t.creatorAuditLogs as any[], (data) => tx.creatorAuditLog.createMany({ data }));
+      }
       await insertInChunks(t.receiptCounters as any[], (data) => tx.receiptCounter.createMany({ data }));
       await insertInChunks(t.admissionCounters as any[], (data) => tx.admissionCounter.createMany({ data }));
       if (Array.isArray(t.timetableSlots)) {
@@ -1757,6 +1800,9 @@ export async function restoreFullJsonSnapshot(backupPath: string): Promise<void>
     },
     { maxWait: 10000, timeout: 60000 }
   );
+
+  // If restoring an older v1/v2 backup that stored CREATOR inside User/Session/AuditLog, migrate automatically
+  await migrateLegacyCreatorData();
 }
 
 /**

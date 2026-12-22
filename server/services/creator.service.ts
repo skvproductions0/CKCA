@@ -1,6 +1,14 @@
 import path from 'path';
 import { getPrismaClient } from '../database/client';
-import { createAuditLog, verifyPassword, hashPassword } from './auth.service';
+import {
+  createCreatorAuditLog,
+  verifyPassword,
+  hashPassword,
+  validatePasswordStrength,
+  assertNotRateLimited,
+  recordFailedAuthAttempt,
+  clearFailedAuthAttempts,
+} from './auth.service';
 import { saveFile } from './file.service';
 
 export async function enterSchool(creatorUserId: string, schoolIdentifier: string) {
@@ -16,7 +24,7 @@ export async function enterSchool(creatorUserId: string, schoolIdentifier: strin
   const schoolId = school?.id || 'school_ckca_default';
   const schoolName = school?.name || 'CK CAREER ACADEMY';
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'CREATOR_ENTER_SCHOOL',
     'School',
@@ -34,7 +42,7 @@ export async function enterSchool(creatorUserId: string, schoolIdentifier: strin
 }
 
 export async function exitSchool(creatorUserId: string, schoolId?: string | null) {
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'CREATOR_EXIT_SCHOOL',
     'School',
@@ -57,7 +65,8 @@ export async function getCreatorDashboardStats() {
     studentCount,
     teacherCount,
     schoolsList,
-    recentAuditLogs,
+    recentSchoolAudits,
+    recentCreatorAudits,
   ] = await Promise.all([
     db.school.count({ where: { deletedAt: null } }),
     db.school.count({ where: { status: 'ACTIVE', deletedAt: null } }),
@@ -83,7 +92,36 @@ export async function getCreatorDashboardStats() {
         },
       },
     }),
+    db.creatorAuditLog.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 8,
+      include: {
+        creator: {
+          select: { username: true, fullName: true },
+        },
+      },
+    }),
   ]);
+
+  const recentAuditLogs = [
+    ...recentSchoolAudits,
+    ...recentCreatorAudits.map((c) => ({
+      id: c.id,
+      schoolId: c.schoolId,
+      userId: c.creatorId,
+      action: c.action,
+      entity: c.entity,
+      entityId: c.entityId,
+      details: c.details,
+      ipAddress: c.ipAddress,
+      createdAt: c.createdAt,
+      user: c.creator
+        ? { username: c.creator.username, fullName: c.creator.fullName, role: 'CREATOR' }
+        : { username: 'creator', fullName: 'System Creator', role: 'CREATOR' },
+    })),
+  ]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 8);
 
   return {
     totalSchools: totalSchools || 1,
@@ -342,7 +380,7 @@ export async function createSchool(data: Record<string, any>, creatorUserId: str
     ],
   });
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SCHOOL_CREATED',
     'School',
@@ -427,7 +465,7 @@ export async function updateSchool(id: string, data: Record<string, any>, creato
     }
   }
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SCHOOL_UPDATED',
     'School',
@@ -461,7 +499,7 @@ export async function suspendSchool(id: string, reason: string | undefined, crea
     });
   }
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SCHOOL_SUSPENDED',
     'School',
@@ -483,7 +521,7 @@ export async function reactivateSchool(id: string, creatorUserId: string) {
     data: { status: 'ACTIVE' },
   });
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SCHOOL_REACTIVATED',
     'School',
@@ -498,16 +536,21 @@ export async function reactivateSchool(id: string, creatorUserId: string) {
 export async function archiveSchool(id: string, creatorPassword: string, creatorUserId: string) {
   const db = getPrismaClient();
 
-  // SECURITY RULE: Re-verify Creator password before dangerous action
-  const creatorUser = await db.user.findUnique({ where: { id: creatorUserId } });
-  if (!creatorUser || creatorUser.role !== 'CREATOR') {
+  // SECURITY RULE: Re-verify Creator password against isolated CreatorAccount table with rate limiting
+  const rateKey = `creator_verify:${creatorUserId}`;
+  assertNotRateLimited(rateKey);
+
+  const creatorAccount = await db.creatorAccount.findUnique({ where: { id: creatorUserId } });
+  if (!creatorAccount || !creatorAccount.isActive || creatorAccount.deletedAt) {
     throw new Error('Unauthorized. Creator credentials required.');
   }
 
-  const validPassword = await verifyPassword(creatorPassword, creatorUser.passwordHash);
+  const validPassword = await verifyPassword(creatorPassword, creatorAccount.passwordHash);
   if (!validPassword) {
+    recordFailedAuthAttempt(rateKey);
     throw new Error('Invalid Creator password. Authorization rejected.');
   }
+  clearFailedAuthAttempts(rateKey);
 
   const school = await db.school.findUnique({ where: { id } });
   if (!school) throw new Error('School not found.');
@@ -536,7 +579,7 @@ export async function archiveSchool(id: string, creatorPassword: string, creator
     });
   }
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SCHOOL_ARCHIVED',
     'School',
@@ -607,7 +650,7 @@ export async function uploadSchoolAsset(
     data: updateData,
   });
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SCHOOL_ASSET_UPLOADED',
     'School',
@@ -721,20 +764,21 @@ export async function createSuperAdmin(
   if (!username) throw new Error('Username is required.');
   if (!email) throw new Error('Email is required.');
   if (!fullName) throw new Error('Full Name is required.');
-  if (!data.password || data.password.length < 6) {
-    throw new Error('Password must be at least 6 characters.');
-  }
+  const password = validatePasswordStrength(data.password);
 
   const school = await db.school.findUnique({ where: { id: data.schoolId } });
   if (!school) throw new Error('Target school not found.');
 
-  const existingUsername = await db.user.findUnique({ where: { username } });
+  const [existingUsername, existingEmail, reservedCreator] = await Promise.all([
+    db.user.findUnique({ where: { username } }),
+    db.user.findUnique({ where: { email } }),
+    db.creatorAccount.findFirst({ where: { OR: [{ username }, { email }] }, select: { id: true } }),
+  ]);
+  if (reservedCreator) throw new Error('Username or email is reserved for system Creator.');
   if (existingUsername) throw new Error(`Username "${username}" is already taken.`);
-
-  const existingEmail = await db.user.findUnique({ where: { email } });
   if (existingEmail) throw new Error(`Email "${email}" is already registered.`);
 
-  const passwordHash = await hashPassword(data.password);
+  const passwordHash = await hashPassword(password);
 
   const user = await db.user.create({
     data: {
@@ -755,7 +799,7 @@ export async function createSuperAdmin(
     },
   });
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SUPER_ADMIN_CREATED',
     'User',
@@ -776,21 +820,18 @@ export async function resetSuperAdminPassword(
 ) {
   const db = getPrismaClient();
 
-  if (!newPassword || newPassword.length < 6) {
-    throw new Error('New password must be at least 6 characters.');
-  }
+  const validatedPassword = validatePasswordStrength(newPassword, 'New password');
 
   const user = await db.user.findUnique({
     where: { id: userId },
     include: { school: true },
   });
-  if (!user) throw new Error('Super Admin user not found.');
-
-  if (user.role === 'CREATOR' && user.id !== creatorUserId) {
-    throw new Error('Creator password cannot be reset through this method.');
+  if (!user || user.deletedAt) throw new Error('Super Admin user not found.');
+  if (user.role !== 'SUPER_ADMIN') {
+    throw new Error('Target account is not a Super Admin.');
   }
 
-  const passwordHash = await hashPassword(newPassword);
+  const passwordHash = await hashPassword(validatedPassword);
 
   await db.user.update({
     where: { id: userId },
@@ -805,7 +846,7 @@ export async function resetSuperAdminPassword(
     where: { userId },
   });
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SUPER_ADMIN_PASSWORD_RESET',
     'User',
@@ -829,10 +870,9 @@ export async function toggleLockSuperAdmin(
     where: { id: userId },
     include: { school: true },
   });
-  if (!user) throw new Error('User not found.');
-
-  if (user.role === 'CREATOR') {
-    throw new Error('Creator accounts cannot be locked.');
+  if (!user || user.deletedAt) throw new Error('Super Admin user not found.');
+  if (user.role !== 'SUPER_ADMIN') {
+    throw new Error('Target account is not a Super Admin.');
   }
 
   const updated = await db.user.update({
@@ -851,7 +891,7 @@ export async function toggleLockSuperAdmin(
     });
   }
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     lock ? 'SUPER_ADMIN_LOCKED' : 'SUPER_ADMIN_UNLOCKED',
     'User',
@@ -868,13 +908,16 @@ export async function forceLogoutSuperAdmin(userId: string, creatorUserId: strin
   const db = getPrismaClient();
 
   const user = await db.user.findUnique({ where: { id: userId } });
-  if (!user) throw new Error('User not found.');
+  if (!user || user.deletedAt) throw new Error('Super Admin user not found.');
+  if (user.role !== 'SUPER_ADMIN') {
+    throw new Error('Target account is not a Super Admin.');
+  }
 
   const res = await db.session.deleteMany({
     where: { userId },
   });
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SUPER_ADMIN_FORCE_LOGOUT',
     'User',
@@ -894,10 +937,9 @@ export async function reassignSuperAdminSchool(
   const db = getPrismaClient();
 
   const user = await db.user.findUnique({ where: { id: userId } });
-  if (!user) throw new Error('User not found.');
-
-  if (user.role === 'CREATOR') {
-    throw new Error('Creator accounts cannot be assigned to a school.');
+  if (!user || user.deletedAt) throw new Error('Super Admin user not found.');
+  if (user.role !== 'SUPER_ADMIN') {
+    throw new Error('Target account is not a Super Admin.');
   }
 
   const newSchool = await db.school.findUnique({ where: { id: newSchoolId } });
@@ -918,7 +960,7 @@ export async function reassignSuperAdminSchool(
     where: { userId },
   });
 
-  await createAuditLog(
+  await createCreatorAuditLog(
     creatorUserId,
     'SUPER_ADMIN_SCHOOL_REASSIGNED',
     'User',

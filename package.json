@@ -7,9 +7,9 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.node.json && cross-env VITE_CJS_IGNORE_WARNING=true vite build && tsc -p tsconfig.electron.json",
+    "build": "prisma generate && tsc -p tsconfig.node.json && cross-env VITE_CJS_IGNORE_WARNING=true vite build && tsc -p tsconfig.electron.json",
     "preview": "vite preview",
-    "compile:electron": "tsc -p tsconfig.electron.json",
+    "compile:electron": "prisma generate && tsc -p tsconfig.electron.json",
     "electron:dev": "npm run compile:electron && concurrently -k \"cross-env VITE_CJS_IGNORE_WARNING=true vite --port 5173 --strictPort\" \"wait-on tcp:localhost:5173 && node electron/launch-dev.cjs\"",
     "electron:build": "npm run build && electron-builder --win",
     "test:e2e": "playwright test",

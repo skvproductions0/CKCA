@@ -92,6 +92,10 @@ export async function initializeDatabase(): Promise<void> {
   const db = getPrismaClient();
   await db.$connect();
 
+  // Ensure Creator separation tables exist (for packaged production DBs and restored backups)
+  await ensureCreatorSeparationTables();
+  await migrateLegacyCreatorData();
+
   let defaultSchool = await db.school.findFirst({ where: { deletedAt: null } });
   if (!defaultSchool) {
     defaultSchool = await db.school.create({
@@ -174,7 +178,7 @@ export async function initializeDatabase(): Promise<void> {
     });
   }
 
-  // Backfill legacy unassigned non-Creator users to the default school so login works cleanly
+  // Backfill legacy unassigned school users to the default school so login works cleanly
   await db.user.updateMany({
     where: { schoolId: null, role: { not: "CREATOR" }, deletedAt: null },
     data: { schoolId: defaultSchool.id },
@@ -206,11 +210,10 @@ export async function initializeDatabase(): Promise<void> {
     });
   }
 
-  // Ensure default Creator account exists
-  const creatorExists = await db.user.findFirst({
+  // Ensure default Creator account exists in the dedicated CreatorAccount table (never in User)
+  const creatorExists = await db.creatorAccount.findFirst({
     where: {
       OR: [
-        { role: "CREATOR" },
         { username: "creator" },
         { email: "creator@ckcareeracademy.com" },
       ],
@@ -219,16 +222,261 @@ export async function initializeDatabase(): Promise<void> {
   });
   if (!creatorExists) {
     const creatorPasswordHash = await bcrypt.hash("Creator@2026!", 12);
-    await db.user.create({
+    await db.creatorAccount.create({
       data: {
         username: "creator",
         email: "creator@ckcareeracademy.com",
         passwordHash: creatorPasswordHash,
         fullName: "System Creator & Owner",
-        role: "CREATOR",
         isActive: true,
       },
     });
+  }
+}
+
+const CREATOR_AUDIT_ACTIONS = [
+  "CREATOR_ENTER_SCHOOL",
+  "CREATOR_EXIT_SCHOOL",
+  "SYSTEM_SETTINGS_UPDATED",
+  "SCHOOL_CREATED",
+  "SCHOOL_UPDATED",
+  "SCHOOL_SUSPENDED",
+  "SCHOOL_REACTIVATED",
+  "SCHOOL_ARCHIVED",
+  "SCHOOL_ASSET_UPLOADED",
+  "SUPER_ADMIN_CREATED",
+  "SUPER_ADMIN_PASSWORD_RESET",
+  "SUPER_ADMIN_LOCKED",
+  "SUPER_ADMIN_UNLOCKED",
+  "SUPER_ADMIN_FORCE_LOGOUT",
+  "SUPER_ADMIN_SCHOOL_REASSIGNED",
+  "FEATURE_TOGGLED",
+  "PLAN_APPLIED",
+  "LIMITS_UPDATED",
+  "SCHOOL_LIMITS_UPDATED",
+  "BACKUP_CREATED",
+  "DATABASE_RESTORED",
+  "USER_FORCE_LOGOUT",
+  "SCHOOL_FORCE_LOGOUT",
+];
+
+/**
+ * Ensures CreatorAccount, CreatorSession, and CreatorAuditLog tables exist in SQLite
+ * even when opening an older packaged production DB or restored .db backup.
+ */
+export async function ensureCreatorSeparationTables(): Promise<void> {
+  const db = getPrismaClient();
+
+  await db.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "CreatorAccount" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "username" TEXT NOT NULL,
+      "email" TEXT NOT NULL,
+      "passwordHash" TEXT NOT NULL,
+      "fullName" TEXT NOT NULL,
+      "isActive" BOOLEAN NOT NULL DEFAULT true,
+      "lastLoginAt" DATETIME,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "deletedAt" DATETIME
+    );
+  `);
+  await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "CreatorAccount_username_key" ON "CreatorAccount"("username");`);
+  await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "CreatorAccount_email_key" ON "CreatorAccount"("email");`);
+
+  await db.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "CreatorSession" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "creatorId" TEXT NOT NULL,
+      "token" TEXT NOT NULL,
+      "device" TEXT,
+      "ipAddress" TEXT,
+      "lastActiveAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "expiresAt" DATETIME NOT NULL,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "CreatorSession_creatorId_fkey" FOREIGN KEY ("creatorId") REFERENCES "CreatorAccount" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );
+  `);
+  await db.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "CreatorSession_token_key" ON "CreatorSession"("token");`);
+  await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "CreatorSession_token_idx" ON "CreatorSession"("token");`);
+  await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "CreatorSession_creatorId_idx" ON "CreatorSession"("creatorId");`);
+
+  await db.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "CreatorAuditLog" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "creatorId" TEXT,
+      "schoolId" TEXT,
+      "action" TEXT NOT NULL,
+      "entity" TEXT,
+      "entityId" TEXT,
+      "details" TEXT,
+      "ipAddress" TEXT,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "CreatorAuditLog_creatorId_fkey" FOREIGN KEY ("creatorId") REFERENCES "CreatorAccount" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+      CONSTRAINT "CreatorAuditLog_schoolId_fkey" FOREIGN KEY ("schoolId") REFERENCES "School" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+    );
+  `);
+  await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "CreatorAuditLog_creatorId_idx" ON "CreatorAuditLog"("creatorId");`);
+  await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "CreatorAuditLog_schoolId_idx" ON "CreatorAuditLog"("schoolId");`);
+  await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "CreatorAuditLog_action_idx" ON "CreatorAuditLog"("action");`);
+  await db.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "CreatorAuditLog_createdAt_idx" ON "CreatorAuditLog"("createdAt");`);
+}
+
+/**
+ * Idempotently moves any legacy Creator accounts, sessions, and Creator audit logs
+ * out of the school User/Session/AuditLog tables into CreatorAccount/CreatorSession/CreatorAuditLog.
+ */
+export async function migrateLegacyCreatorData(): Promise<void> {
+  const db = getPrismaClient();
+
+  const legacyCreators = await db.user.findMany({
+    where: { role: "CREATOR" },
+  });
+
+  if (legacyCreators.length > 0) {
+    const legacyCreatorIds = legacyCreators.map((c) => c.id);
+
+    await db.$transaction(async (tx) => {
+      for (const lc of legacyCreators) {
+        await tx.creatorAccount.upsert({
+          where: { id: lc.id },
+          update: {
+            username: lc.username,
+            email: lc.email,
+            passwordHash: lc.passwordHash,
+            fullName: lc.fullName,
+            isActive: lc.isActive,
+            lastLoginAt: lc.lastLoginAt,
+            deletedAt: lc.deletedAt,
+          },
+          create: {
+            id: lc.id,
+            username: lc.username,
+            email: lc.email,
+            passwordHash: lc.passwordHash,
+            fullName: lc.fullName,
+            isActive: lc.isActive,
+            lastLoginAt: lc.lastLoginAt,
+            createdAt: lc.createdAt,
+            updatedAt: lc.updatedAt,
+            deletedAt: lc.deletedAt,
+          },
+        });
+      }
+
+      const legacySessions = await tx.session.findMany({
+        where: { userId: { in: legacyCreatorIds } },
+      });
+      if (legacySessions.length > 0) {
+        for (const s of legacySessions) {
+          await tx.creatorSession.upsert({
+            where: { token: s.token },
+            update: {
+              creatorId: s.userId,
+              device: s.device,
+              ipAddress: s.ipAddress,
+              lastActiveAt: s.lastActiveAt,
+              expiresAt: s.expiresAt,
+            },
+            create: {
+              id: s.id,
+              creatorId: s.userId,
+              token: s.token,
+              device: s.device,
+              ipAddress: s.ipAddress,
+              lastActiveAt: s.lastActiveAt,
+              expiresAt: s.expiresAt,
+              createdAt: s.createdAt,
+            },
+          });
+        }
+        await tx.session.deleteMany({
+          where: { userId: { in: legacyCreatorIds } },
+        });
+      }
+
+      const legacyAudits = await tx.auditLog.findMany({
+        where: {
+          OR: [
+            { userId: { in: legacyCreatorIds } },
+            { userId: null, action: { in: CREATOR_AUDIT_ACTIONS } },
+          ],
+        },
+      });
+      if (legacyAudits.length > 0) {
+        for (const a of legacyAudits) {
+          const validCreatorId = a.userId && legacyCreatorIds.includes(a.userId) ? a.userId : null;
+          await tx.creatorAuditLog.upsert({
+            where: { id: a.id },
+            update: {},
+            create: {
+              id: a.id,
+              creatorId: validCreatorId,
+              schoolId: a.schoolId,
+              action: a.action,
+              entity: a.entity,
+              entityId: a.entityId,
+              details: a.details,
+              ipAddress: a.ipAddress,
+              createdAt: a.createdAt,
+            },
+          });
+        }
+        await tx.auditLog.deleteMany({
+          where: { id: { in: legacyAudits.map((a) => a.id) } },
+        });
+      }
+
+      // Clear any stray FK references before deleting legacy CREATOR user rows
+      await tx.feePayment.updateMany({
+        where: { collectedById: { in: legacyCreatorIds } },
+        data: { collectedById: null },
+      });
+      await tx.salaryPayment.updateMany({
+        where: { paidById: { in: legacyCreatorIds } },
+        data: { paidById: null },
+      });
+      await tx.expense.updateMany({
+        where: { recordedById: { in: legacyCreatorIds } },
+        data: { recordedById: null },
+      });
+      await tx.notification.deleteMany({
+        where: { userId: { in: legacyCreatorIds } },
+      });
+
+      await tx.user.deleteMany({
+        where: { id: { in: legacyCreatorIds } },
+      });
+    });
+  } else {
+    // Also clean up any orphaned creator-only audit logs with userId=null still sitting in AuditLog
+    const orphanCreatorAudits = await db.auditLog.findMany({
+      where: { userId: null, action: { in: CREATOR_AUDIT_ACTIONS } },
+    });
+    if (orphanCreatorAudits.length > 0) {
+      await db.$transaction(async (tx) => {
+        for (const a of orphanCreatorAudits) {
+          await tx.creatorAuditLog.upsert({
+            where: { id: a.id },
+            update: {},
+            create: {
+              id: a.id,
+              creatorId: null,
+              schoolId: a.schoolId,
+              action: a.action,
+              entity: a.entity,
+              entityId: a.entityId,
+              details: a.details,
+              ipAddress: a.ipAddress,
+              createdAt: a.createdAt,
+            },
+          });
+        }
+        await tx.auditLog.deleteMany({
+          where: { id: { in: orphanCreatorAudits.map((a) => a.id) } },
+        });
+      });
+    }
   }
 }
 
@@ -299,4 +547,6 @@ export async function replaceDatabaseFromBackup(backupPath: string): Promise<voi
 
   fs.copyFileSync(backupPath, dbPath);
   await getPrismaClient().$connect();
+  await ensureCreatorSeparationTables();
+  await migrateLegacyCreatorData();
 }

@@ -3,7 +3,7 @@ import path from 'path';
 import { registerIpcHandlers, cleanupSession } from './ipc';
 import { initializeDatabase, disconnectDatabase } from '../../server/database/client';
 import { scheduleLocalDataSync, flushPendingLocalDataSync } from '../../server/services/localDataSync.service';
-import { autoBackupIfEnabled } from '../../server/services/file.service';
+import { autoBackupIfEnabled, assertManagedFilePath } from '../../server/services/file.service';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -55,8 +55,8 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 app.whenReady().then(async () => {
-  // Serve local filesystem files via localfile:// protocol
-  protocol.handle('localfile', (request) => {
+  // Serve local filesystem files via localfile:// protocol (restricted to managed app storage)
+  protocol.handle('localfile', async (request) => {
     try {
       let rawPath = request.url.replace(/^localfile:\/{2,3}/i, '');
       rawPath = decodeURIComponent(rawPath);
@@ -68,10 +68,11 @@ app.whenReady().then(async () => {
           rawPath = `${rawPath[0]}:${rawPath.slice(1)}`;
         }
       }
-      return net.fetch(pathToFileURL(rawPath).toString());
+      const safePath = await assertManagedFilePath(rawPath, true);
+      return net.fetch(pathToFileURL(safePath).toString());
     } catch (e) {
-      console.error('Failed to fetch localfile:', e);
-      return new Response('File not found', { status: 404 });
+      console.error('Blocked or failed localfile fetch:', e);
+      return new Response('Access denied or file not found', { status: 403 });
     }
   });
 
