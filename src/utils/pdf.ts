@@ -2678,12 +2678,13 @@ export interface AdmissionFormPrintData {
     dueAmount?: number;
     paymentMethod?: string | null;
   } | null;
+  isBlank?: boolean;
 }
 
-export async function printAdmissionFormHTML(
+export async function buildAdmissionFormHTML(
   data: AdmissionFormPrintData,
   settings: Record<string, string | boolean | null> | null
-) {
+): Promise<string> {
   const branding = getReceiptBranding(settings);
   const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
   const signatureDataUrl = await loadImageDataUrl(settings?.signaturePath as string | undefined);
@@ -2906,7 +2907,7 @@ export async function printAdmissionFormHTML(
       </div>
       <div class="meta-box">
         <div class="meta-label">Status</div>
-        ${metaValHtml(data.status || 'NEW ADMISSION')}
+        ${data.isBlank ? '<div class="meta-dotted">&nbsp;</div>' : metaValHtml(data.status || 'NEW ADMISSION')}
       </div>
     </div>
 
@@ -3080,7 +3081,212 @@ export async function printAdmissionFormHTML(
 </body>
 </html>`;
 
+  return html;
+}
+
+export async function printAdmissionFormHTML(
+  data: AdmissionFormPrintData,
+  settings: Record<string, string | boolean | null> | null
+) {
+  const html = await buildAdmissionFormHTML(data, settings);
   printHiddenHtmlFrame('ckca-admission-form-print-frame', html);
+}
+
+export interface ExamTimetablePrintData {
+  name: string;
+  className?: string | null;
+  academicYearName?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  schedule: Array<{
+    subjectName: string;
+    examDate: string;
+    startTime: string;
+    endTime: string;
+    roomNo?: string;
+  }>;
+}
+
+export async function buildExamTimetableHTML(
+  exam: ExamTimetablePrintData,
+  settings: Record<string, string | boolean | null> | null
+): Promise<string> {
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const signatureDataUrl = await loadImageDataUrl(settings?.signaturePath as string | undefined);
+
+  const clsText = exam.className
+    ? `Class ${String(exam.className).replace(/^(class\s+)+/i, '')}`
+    : 'All Classes';
+  const rowsHtml = exam.schedule
+    .map(
+      (entry, idx) => `
+      <tr>
+        <td class="center">${idx + 1}</td>
+        <td><strong>${escapeHtml(entry.subjectName || '-')}</strong></td>
+        <td class="center">${entry.examDate ? escapeHtml(formatDate(entry.examDate)) : '-'}</td>
+        <td class="center">${escapeHtml(`${entry.startTime || ''}${entry.endTime ? ` – ${entry.endTime}` : ''}` || '-')}</td>
+        <td class="center">${escapeHtml(entry.roomNo || '-')}</td>
+      </tr>`
+    )
+    .join('');
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Exam Timetable - ${escapeHtml(exam.name)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 10mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; color: #1e293b; background: #fff; font-size: 11px; }
+    .outer { border: 2px solid #a61c1c; padding: 3px; min-height: 274mm; display: flex; }
+    .inner { border: 1px solid #a61c1c; padding: 18px 22px; flex: 1; display: flex; flex-direction: column; }
+    .hdr { display: flex; align-items: center; gap: 14px; padding-bottom: 10px; }
+    .logo { width: 68px; height: 68px; object-fit: contain; flex-shrink: 0; }
+    .hdr-text { flex: 1; text-align: center; }
+    h1 { margin: 0; color: #a61c1c; font-size: 21px; font-weight: 800; }
+    .loc { color: #15803d; font-weight: 700; font-size: 11.5px; margin: 2px 0; }
+    .addr { color: #475569; font-size: 10px; }
+    .banner { background: #a61c1c; color: #fff; text-align: center; font-weight: 800; font-size: 13px; padding: 7px 10px; margin: 8px 0 14px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+    .meta-box { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 5px; padding: 7px 10px; }
+    .meta-lbl { font-size: 8.5px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+    .meta-val { font-size: 11.5px; font-weight: 700; color: #0f172a; margin-top: 2px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
+    th, td { border: 1px solid #94a3b8; padding: 8px 10px; text-align: left; }
+    th { background: #fce7e7; color: #0f172a; font-weight: 700; font-size: 10.5px; text-transform: uppercase; }
+    .center { text-align: center; }
+    .notes { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 5px; padding: 10px 12px; font-size: 10px; color: #475569; line-height: 1.5; }
+    .sigs { margin-top: auto; padding-top: 48px; display: flex; justify-content: space-between; gap: 40px; font-weight: 700; font-size: 10.5px; }
+    .sig { flex: 1; border-top: 1px solid #0f172a; padding-top: 5px; text-align: center; position: relative; }
+    .sig-img { position: absolute; left: 50%; transform: translateX(-50%); bottom: 22px; height: 26px; object-fit: contain; }
+  </style>
+</head>
+<body>
+  <div class="outer"><div class="inner">
+    <div class="hdr">
+      ${logoDataUrl ? `<img class="logo" src="${logoDataUrl}" />` : ''}
+      <div class="hdr-text">
+        <h1>${escapeHtml(branding.schoolName)}</h1>
+        <div class="loc">${escapeHtml(branding.locationLine)}</div>
+        <div class="addr">${escapeHtml(branding.addressLine)}</div>
+        <div class="addr">UDISE Code: ${escapeHtml(branding.udiseCode)}${branding.phone ? ` &nbsp;|&nbsp; Mob: ${escapeHtml(branding.phone)}` : ''}</div>
+      </div>
+    </div>
+    <div class="banner">Examination Timetable — ${escapeHtml(exam.name)}</div>
+    <div class="meta">
+      <div class="meta-box"><div class="meta-lbl">Class</div><div class="meta-val">${escapeHtml(clsText)}</div></div>
+      <div class="meta-box"><div class="meta-lbl">Academic Session</div><div class="meta-val">${escapeHtml(exam.academicYearName || '-')}</div></div>
+      <div class="meta-box"><div class="meta-lbl">Examination Window</div><div class="meta-val">${exam.startDate ? escapeHtml(formatDate(exam.startDate)) : '-'}${exam.endDate ? ` – ${escapeHtml(formatDate(exam.endDate))}` : ''}</div></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th class="center" style="width:44px;">#</th>
+          <th>Subject</th>
+          <th class="center" style="width:120px;">Date</th>
+          <th class="center" style="width:140px;">Time</th>
+          <th class="center" style="width:100px;">Room / Hall</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml || '<tr><td colspan="5" class="center">No schedule entries recorded.</td></tr>'}
+      </tbody>
+    </table>
+    <div class="notes">
+      <strong>Instructions:</strong> Generated directly from the saved examination schedule in the school management system. Students must report at least 15 minutes before the scheduled start time and carry their admit card.
+    </div>
+    <div class="sigs">
+      <div class="sig">Examination Controller</div>
+      <div class="sig">${signatureDataUrl ? `<img class="sig-img" src="${signatureDataUrl}" />` : ''}${escapeHtml(String(settings?.principalName || 'Principal'))} &amp; Stamp</div>
+    </div>
+  </div></div>
+</body>
+</html>`;
+}
+
+export async function printExamTimetableHTML(
+  exam: ExamTimetablePrintData,
+  settings: Record<string, string | boolean | null> | null
+) {
+  const html = await buildExamTimetableHTML(exam, settings);
+  printHiddenHtmlFrame('ckca-exam-timetable-print-frame', html);
+}
+
+export interface NoticeSheetPrintData {
+  title: string;
+  message: string;
+  type: string;
+  createdAt: string;
+}
+
+export async function buildNoticeSheetHTML(
+  notice: NoticeSheetPrintData,
+  settings: Record<string, string | boolean | null> | null
+): Promise<string> {
+  const branding = getReceiptBranding(settings);
+  const logoDataUrl = await loadImageDataUrl(settings?.logoPath as string | undefined);
+  const signatureDataUrl = await loadImageDataUrl(settings?.signaturePath as string | undefined);
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Notice - ${escapeHtml(notice.title)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; color: #1e293b; background: #fff; }
+    .outer { border: 2px solid #a61c1c; padding: 3px; min-height: 270mm; display: flex; }
+    .inner { border: 1px solid #a61c1c; padding: 20px 24px; flex: 1; display: flex; flex-direction: column; }
+    .hdr { display: flex; align-items: center; gap: 14px; padding-bottom: 10px; border-bottom: 1px solid #cbd5e1; }
+    .logo { width: 64px; height: 64px; object-fit: contain; flex-shrink: 0; }
+    .hdr-text { flex: 1; text-align: center; }
+    h1 { margin: 0; color: #a61c1c; font-size: 21px; font-weight: 800; }
+    .loc { color: #15803d; font-weight: 700; font-size: 11px; margin: 2px 0; }
+    .addr { color: #475569; font-size: 10px; }
+    .banner { background: #a61c1c; color: #fff; text-align: center; font-weight: 800; font-size: 12.5px; padding: 6px; margin: 16px 0 18px; letter-spacing: 0.6px; }
+    .meta { display: flex; justify-content: space-between; font-size: 11px; color: #475569; margin-bottom: 20px; }
+    h2 { font-size: 17px; color: #0f172a; margin: 0 0 12px; }
+    .body { font-size: 13px; line-height: 1.75; white-space: pre-wrap; color: #1e293b; }
+    .sigs { margin-top: auto; padding-top: 60px; display: flex; justify-content: flex-end; font-size: 11.5px; font-weight: 700; }
+    .sig { min-width: 190px; border-top: 1px solid #0f172a; padding-top: 5px; text-align: center; position: relative; }
+    .sig-img { position: absolute; left: 50%; transform: translateX(-50%); bottom: 22px; height: 26px; object-fit: contain; }
+  </style>
+</head>
+<body>
+  <div class="outer"><div class="inner">
+    <div class="hdr">
+      ${logoDataUrl ? `<img class="logo" src="${logoDataUrl}" />` : ''}
+      <div class="hdr-text">
+        <h1>${escapeHtml(branding.schoolName)}</h1>
+        <div class="loc">${escapeHtml(branding.locationLine)}</div>
+        <div class="addr">${escapeHtml(branding.addressLine)}</div>
+        <div class="addr">UDISE Code: ${escapeHtml(branding.udiseCode)}${branding.phone ? ` &nbsp;|&nbsp; Mob: ${escapeHtml(branding.phone)}` : ''}</div>
+      </div>
+    </div>
+    <div class="banner">SCHOOL NOTICE / ALERT</div>
+    <div class="meta">
+      <div>Category: <strong>${escapeHtml(notice.type || 'INFO')}</strong></div>
+      <div>Date: <strong>${escapeHtml(formatDate(notice.createdAt))}</strong></div>
+    </div>
+    <h2>${escapeHtml(notice.title)}</h2>
+    <div class="body">${escapeHtml(notice.message)}</div>
+    <div class="sigs">
+      <div class="sig">${signatureDataUrl ? `<img class="sig-img" src="${signatureDataUrl}" />` : ''}${escapeHtml(String(settings?.principalName || 'Principal'))}</div>
+    </div>
+  </div></div>
+</body>
+</html>`;
+}
+
+export async function printNoticeSheetHTML(
+  notice: NoticeSheetPrintData,
+  settings: Record<string, string | boolean | null> | null
+) {
+  const html = await buildNoticeSheetHTML(notice, settings);
+  printHiddenHtmlFrame('ckca-notice-print-frame', html);
 }
 
 export function printElement(elementId: string) {

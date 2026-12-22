@@ -273,6 +273,27 @@ const api = {
       ipcRenderer.invoke('promotions:preview', sourceYearId, sourceClassId, sectionId),
     execute: (data: unknown) => ipcRenderer.invoke('promotions:execute', data),
   },
+
+  documents: {
+    listCategories: () => ipcRenderer.invoke('documents:categories:list'),
+    createCategory: (data: unknown) => ipcRenderer.invoke('documents:categories:create', data),
+    updateCategory: (categoryId: string, data: unknown) =>
+      ipcRenderer.invoke('documents:categories:update', categoryId, data),
+    deleteCategory: (categoryId: string, moveToCategoryId?: string) =>
+      ipcRenderer.invoke('documents:categories:delete', categoryId, moveToCategoryId),
+    list: (filters?: { categoryId?: string; search?: string }) =>
+      ipcRenderer.invoke('documents:list', filters),
+    upload: (data: unknown) => ipcRenderer.invoke('documents:upload', data),
+    update: (id: string, data: unknown) => ipcRenderer.invoke('documents:update', id, data),
+    delete: (id: string) => ipcRenderer.invoke('documents:delete', id),
+    readDataUrl: (id: string) => ipcRenderer.invoke('documents:readDataUrl', id),
+    open: (id: string) => ipcRenderer.invoke('documents:open', id),
+    download: (id: string) => ipcRenderer.invoke('documents:download', id),
+    exportPdf: (html: string, suggestedFilename: string) =>
+      ipcRenderer.invoke('documents:exportPdf', html, suggestedFilename),
+    getSystemRefs: (academicYearId?: string) =>
+      ipcRenderer.invoke('documents:systemRefs', academicYearId),
+  },
 };
 
 contextBridge.exposeInMainWorld('api', api);

@@ -14,6 +14,9 @@ export interface PreviewableDocument {
 interface DocumentPreviewModalProps {
   doc: PreviewableDocument | null;
   onClose: () => void;
+  loadDataUrl?: (doc: PreviewableDocument) => Promise<string>;
+  onDownload?: (doc: PreviewableDocument) => void | Promise<void>;
+  onOpenExternal?: (doc: PreviewableDocument) => void | Promise<void>;
 }
 
 function isImageDoc(name: string, resolvedUrl: string): boolean {
@@ -34,7 +37,13 @@ function isPdfDoc(name: string, resolvedUrl: string): boolean {
 /**
  * Shared modal to preview both legacy base64 data URLs and local disk-stored documents.
  */
-export function DocumentPreviewModal({ doc, onClose }: DocumentPreviewModalProps) {
+export function DocumentPreviewModal({
+  doc,
+  onClose,
+  loadDataUrl,
+  onDownload,
+  onOpenExternal,
+}: DocumentPreviewModalProps) {
   const [resolvedUrl, setResolvedUrl] = useState<string>('');
   const [loading, setLoading] = useState(false);
 
@@ -43,6 +52,30 @@ export function DocumentPreviewModal({ doc, onClose }: DocumentPreviewModalProps
 
   useEffect(() => {
     let cancelled = false;
+    if (!doc) {
+      setResolvedUrl('');
+      setLoading(false);
+      return;
+    }
+
+    if (loadDataUrl) {
+      setLoading(true);
+      setResolvedUrl('');
+      loadDataUrl(doc)
+        .then((dataUrl) => {
+          if (!cancelled) setResolvedUrl(dataUrl);
+        })
+        .catch(() => {
+          if (!cancelled) setResolvedUrl('');
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     if (!rawPath) {
       setResolvedUrl('');
       setLoading(false);
@@ -71,9 +104,14 @@ export function DocumentPreviewModal({ doc, onClose }: DocumentPreviewModalProps
     return () => {
       cancelled = true;
     };
-  }, [rawPath, isLocalPath]);
+  }, [doc, rawPath, isLocalPath, loadDataUrl]);
 
   const handleOpenExternal = async () => {
+    if (!doc) return;
+    if (onOpenExternal) {
+      await onOpenExternal(doc);
+      return;
+    }
     if (!rawPath || !isLocalPath) return;
     try {
       await apiCall(() => window.api.files.open(rawPath));
@@ -126,12 +164,16 @@ export function DocumentPreviewModal({ doc, onClose }: DocumentPreviewModalProps
           )}
 
           <div className="flex justify-end gap-2 pt-3 border-t border-subtle">
-            {isLocalPath && (
+            {(isLocalPath || onOpenExternal) && (
               <Button variant="secondary" onClick={handleOpenExternal}>
                 <ExternalLink className="w-4 h-4" /> Open in Default App
               </Button>
             )}
-            {resolvedUrl && (
+            {onDownload ? (
+              <Button onClick={() => onDownload(doc)}>
+                <Download className="w-4 h-4" /> Download
+              </Button>
+            ) : resolvedUrl ? (
               <a
                 href={resolvedUrl}
                 download={doc.name}
@@ -139,7 +181,7 @@ export function DocumentPreviewModal({ doc, onClose }: DocumentPreviewModalProps
               >
                 <Download className="w-4 h-4" /> Download
               </a>
-            )}
+            ) : null}
             <Button variant="secondary" onClick={onClose}>
               Close
             </Button>

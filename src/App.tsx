@@ -33,6 +33,7 @@ import SettingsPage from './pages/settings/SettingsPage';
 import TimetablePage from './pages/academic/TimetablePage';
 import PayrollExpensesPage from './pages/finance/PayrollExpensesPage';
 import PromotionsPage from './pages/students/PromotionsPage';
+import DocumentsPage from './pages/documents/DocumentsPage';
 
 // Creator Pages
 import CreatorDashboardPage from './pages/creator/CreatorDashboardPage';
@@ -88,6 +89,10 @@ export default function App() {
                   <Route path="/dashboard" element={<DashboardPage />} />
                   <Route element={<ProtectedRoute permission="settings" />}>
                     <Route path="/settings" element={<SettingsPage />} />
+                  </Route>
+
+                  <Route element={<ProtectedRoute permission="documents" />}>
+                    <Route path="/documents" element={<DocumentsPage />} />
                   </Route>
 
                   {/* Feature-guarded routes */}

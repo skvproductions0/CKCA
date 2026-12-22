@@ -1,4 +1,9 @@
 import type { UserPermissionsMap } from '../../shared/permissions';
+import type {
+  DocumentCategoryTone,
+  SchoolDocumentCategory,
+  SchoolDocumentRecord,
+} from '../../shared/documents';
 
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -510,6 +515,64 @@ declare global {
       promotions: {
         preview: (sourceYearId: string, sourceClassId: string, sectionId?: string) => Promise<ApiResponse>;
         execute: (data: unknown) => Promise<ApiResponse>;
+      };
+      documents: {
+        listCategories: () => Promise<ApiResponse<SchoolDocumentCategory[]>>;
+        createCategory: (data: { label: string; description?: string; tone?: DocumentCategoryTone }) => Promise<ApiResponse<SchoolDocumentCategory>>;
+        updateCategory: (categoryId: string, data: { label?: string; description?: string; tone?: DocumentCategoryTone }) => Promise<ApiResponse<SchoolDocumentCategory>>;
+        deleteCategory: (categoryId: string, moveToCategoryId?: string) => Promise<ApiResponse<{ deletedId: string; movedCount: number }>>;
+        list: (filters?: { categoryId?: string; search?: string }) => Promise<ApiResponse<SchoolDocumentRecord[]>>;
+        upload: (data: {
+          buffer: ArrayBuffer | Uint8Array;
+          filename: string;
+          categoryId: string;
+          title: string;
+          description?: string;
+          documentCode?: string;
+          academicYearName?: string;
+          version?: string;
+          isApproved?: boolean;
+        }) => Promise<ApiResponse<SchoolDocumentRecord>>;
+        update: (id: string, data: {
+          categoryId?: string;
+          title?: string;
+          description?: string;
+          documentCode?: string;
+          academicYearName?: string;
+          version?: string;
+          isApproved?: boolean;
+          replacementFile?: { buffer: ArrayBuffer | Uint8Array; filename: string };
+        }) => Promise<ApiResponse<SchoolDocumentRecord>>;
+        delete: (id: string) => Promise<ApiResponse<boolean>>;
+        readDataUrl: (id: string) => Promise<ApiResponse<string>>;
+        open: (id: string) => Promise<ApiResponse<string>>;
+        download: (id: string) => Promise<ApiResponse<{ savedPath: string | null; fileName: string; sizeBytes: number; canceled?: boolean }>>;
+        exportPdf: (html: string, suggestedFilename: string) => Promise<ApiResponse<{ savedPath: string | null; fileName: string; sizeBytes: number; canceled?: boolean }>>;
+        getSystemRefs: (academicYearId?: string) => Promise<ApiResponse<{
+          examTimetables: Array<{
+            id: string;
+            name: string;
+            className: string;
+            academicYearName: string;
+            startDate: string;
+            endDate: string;
+            hasSchedule: boolean;
+            schedule: Array<{
+              subjectName: string;
+              examDate: string;
+              startTime: string;
+              endTime: string;
+              roomNo?: string;
+            }>;
+          }>;
+          notices: Array<{
+            id: string;
+            title: string;
+            message: string;
+            type: string;
+            createdAt: string;
+          }>;
+        }>>;
       };
     };
   }

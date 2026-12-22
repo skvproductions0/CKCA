@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, UserPlus, GraduationCap, BookOpen,
   CreditCard, Wallet, ClipboardCheck, FileText, BarChart3, PieChart,
   Bell, Database, Settings, ChevronLeft, ChevronRight, School,
-  CalendarDays, ArrowUpRight, Receipt,
+  CalendarDays, ArrowUpRight, Receipt, FolderOpen,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
@@ -32,6 +32,7 @@ export const navItems = [
   { path: '/results', label: 'Results', icon: BarChart3, permission: 'results', featureId: 'results' },
   { path: '/reports', label: 'Reports', icon: PieChart, permission: 'reports', featureId: 'reports' },
   { path: '/notifications', label: 'Notifications', icon: Bell, permission: 'notifications', featureId: 'notifications' },
+  { path: '/documents', label: 'Forms / Documents', icon: FolderOpen, permission: 'documents' },
   { path: '/backup', label: 'Backup & Restore', icon: Database, permission: 'backup', featureId: 'backup' },
   { path: '/settings', label: 'Settings', icon: Settings, permission: 'settings' },
 ];

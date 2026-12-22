@@ -30,6 +30,7 @@ export const PERMISSION_MODULES: PermissionModuleDefinition[] = [
   { id: 'results', label: 'Results & Marksheets', description: 'Marks entry, rankings & report cards', actions: ['read', 'create', 'update'] },
   { id: 'reports', label: 'Reports & Analytics', description: 'Financial & attendance reports', actions: ['read'] },
   { id: 'notifications', label: 'Notifications', description: 'View & mark alerts as read', actions: ['read', 'update'] },
+  { id: 'documents', label: 'Forms & Documents', description: 'School admission forms, exam timetables, notices & downloadable documents', actions: ['read', 'create', 'update', 'delete'] },
   { id: 'backup', label: 'Backup & Local Storage', description: 'Database backups, restore & folder sync', actions: ['read', 'create', 'update'] },
   { id: 'settings', label: 'Settings & Users', description: 'School settings, users & audit logs', actions: ['read', 'create', 'update', 'delete'] },
 ];
@@ -149,6 +150,11 @@ export function normalizePermissionsMap(
   }
   const source = raw as Record<string, unknown>;
   for (const mod of PERMISSION_MODULES) {
+    // Preserve access for existing SUPER_ADMIN accounts whose saved JSON predates the documents module
+    if (!(mod.id in source) && mod.id === 'documents' && fallbackRole === 'SUPER_ADMIN') {
+      base[mod.id] = makeModulePerms(mod.actions, mod.actions);
+      continue;
+    }
     const entry = source[mod.id] as Partial<ModulePermissions> | undefined;
     base[mod.id] = {
       read: mod.actions.includes('read') ? Boolean(entry?.read) : false,

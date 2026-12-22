@@ -13,7 +13,9 @@ import * as featureService from '../../server/services/feature.service';
 import * as sessionService from '../../server/services/session.service';
 import * as systemService from '../../server/services/system.service';
 import * as operationsService from '../../server/services/operations.service';
+import * as documentService from '../../server/services/document.service';
 import { CrudAction, UserPermissionsMap } from '../../shared/permissions';
+import type { DocumentCategoryTone } from '../../shared/documents';
 
 type IpcHandler = (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>;
 
@@ -851,6 +853,138 @@ export function registerIpcHandlers(): void {
     return operationsService.executeBulkPromotion(
       data as Parameters<typeof operationsService.executeBulkPromotion>[0],
       session.userId,
+      getEffectiveSchoolId(event)
+    );
+  });
+
+  // School Forms & Documents Center
+  handle('documents:categories:list', async (event) => {
+    requireAuth(event, 'documents', 'read');
+    return documentService.getCategories(getEffectiveSchoolId(event));
+  });
+  handle('documents:categories:create', async (event, data: unknown) => {
+    const session = requireAuth(event, 'documents', 'create');
+    return documentService.createCategory(
+      data as { label: string; description?: string; tone?: DocumentCategoryTone },
+      session.userId,
+      getEffectiveSchoolId(event)
+    );
+  });
+  handle('documents:categories:update', async (event, categoryId: unknown, data: unknown) => {
+    const session = requireAuth(event, 'documents', 'update');
+    return documentService.updateCategory(
+      categoryId as string,
+      data as { label?: string; description?: string; tone?: DocumentCategoryTone },
+      session.userId,
+      getEffectiveSchoolId(event)
+    );
+  });
+  handle('documents:categories:delete', async (event, categoryId: unknown, moveToCategoryId?: unknown) => {
+    const session = requireAuth(event, 'documents', 'delete');
+    return documentService.deleteCategory(
+      categoryId as string,
+      session.userId,
+      getEffectiveSchoolId(event),
+      moveToCategoryId as string | undefined
+    );
+  });
+  handle('documents:list', async (event, filters?: unknown) => {
+    requireAuth(event, 'documents', 'read');
+    return documentService.listDocuments(
+      filters as { categoryId?: string; search?: string } | undefined,
+      getEffectiveSchoolId(event)
+    );
+  });
+  handle('documents:upload', async (event, data: unknown) => {
+    const session = requireAuth(event, 'documents', 'create');
+    const payload = data as {
+      buffer: ArrayBuffer | Uint8Array;
+      filename: string;
+      categoryId: string;
+      title: string;
+      description?: string;
+      documentCode?: string;
+      academicYearName?: string;
+      version?: string;
+      isApproved?: boolean;
+    };
+    const rawBuf = payload.buffer instanceof Uint8Array
+      ? Buffer.from(payload.buffer)
+      : Buffer.from(payload.buffer);
+    return documentService.uploadDocument(
+      {
+        buffer: rawBuf,
+        filename: payload.filename,
+        categoryId: payload.categoryId,
+        title: payload.title,
+        description: payload.description,
+        documentCode: payload.documentCode,
+        academicYearName: payload.academicYearName,
+        version: payload.version,
+        isApproved: payload.isApproved,
+      },
+      session.userId,
+      getEffectiveSchoolId(event)
+    );
+  });
+  handle('documents:update', async (event, id: unknown, data: unknown) => {
+    const session = requireAuth(event, 'documents', 'update');
+    const payload = data as {
+      categoryId?: string;
+      title?: string;
+      description?: string;
+      documentCode?: string;
+      academicYearName?: string;
+      version?: string;
+      isApproved?: boolean;
+      replacementFile?: { buffer: ArrayBuffer | Uint8Array; filename: string };
+    };
+    return documentService.updateDocument(
+      id as string,
+      {
+        ...payload,
+        replacementFile: payload.replacementFile
+          ? {
+              filename: payload.replacementFile.filename,
+              buffer: payload.replacementFile.buffer instanceof Uint8Array
+                ? Buffer.from(payload.replacementFile.buffer)
+                : Buffer.from(payload.replacementFile.buffer),
+            }
+          : undefined,
+      },
+      session.userId,
+      getEffectiveSchoolId(event)
+    );
+  });
+  handle('documents:delete', async (event, id: unknown) => {
+    const session = requireAuth(event, 'documents', 'delete');
+    return documentService.deleteDocument(id as string, session.userId, getEffectiveSchoolId(event));
+  });
+  handle('documents:readDataUrl', async (event, id: unknown) => {
+    requireAuth(event, 'documents', 'read');
+    return documentService.readDocumentDataUrl(id as string, getEffectiveSchoolId(event));
+  });
+  handle('documents:open', async (event, id: unknown) => {
+    requireAuth(event, 'documents', 'read');
+    return documentService.openDocumentExternal(id as string, getEffectiveSchoolId(event));
+  });
+  handle('documents:download', async (event, id: unknown) => {
+    const session = requireAuth(event, 'documents', 'read');
+    return documentService.downloadDocument(id as string, session.userId, getEffectiveSchoolId(event));
+  });
+  handle('documents:exportPdf', async (event, html: unknown, suggestedFilename: unknown) => {
+    const session = requireAuth(event, 'documents', 'read');
+    return documentService.exportHtmlToPdf(
+      html as string,
+      suggestedFilename as string,
+      session.userId,
+      getEffectiveSchoolId(event)
+    );
+  });
+  handle('documents:systemRefs', async (event, academicYearId?: unknown) => {
+    requireAuth(event, 'documents', 'read');
+    return documentService.getSystemReferenceItems(
+      academicYearId as string | undefined,
       getEffectiveSchoolId(event)
     );
   });
