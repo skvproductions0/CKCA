@@ -53,7 +53,12 @@ export default function PromotionsPage() {
       setSourceYearId(academicYear.id);
     }
     if (academicYears.length > 0 && !targetYearId) {
-      const other = academicYears.find((y) => y.id !== (sourceYearId || academicYear?.id));
+      const effectiveSourceId = sourceYearId || academicYear?.id;
+      const effectiveSource = academicYears.find((y) => y.id === effectiveSourceId);
+      const laterYear = effectiveSource
+        ? academicYears.find((y) => y.id !== effectiveSourceId && y.name > effectiveSource.name)
+        : undefined;
+      const other = laterYear || academicYears.find((y) => y.id !== effectiveSourceId);
       setTargetYearId(other?.id || academicYears[0].id);
     }
   }, [academicYear?.id, academicYears]);
@@ -124,13 +129,20 @@ export default function PromotionsPage() {
         window.api.promotions.execute({
           sourceYearId,
           targetYearId,
-          items: chosen.map((r) => ({
-            studentId: r.student.id,
-            action: actions[r.student.id] || 'PROMOTE',
-            targetClassId: targetClassId || undefined,
-            targetSectionId: targetSectionId || null,
-            carryForwardDue,
-          })),
+          items: chosen.map((r) => {
+            const action = actions[r.student.id] || 'PROMOTE';
+            return {
+              studentId: r.student.id,
+              action,
+              ...(action === 'PROMOTE'
+                ? {
+                    targetClassId: targetClassId || undefined,
+                    targetSectionId: targetSectionId || null,
+                  }
+                : {}),
+              carryForwardDue,
+            };
+          }),
         })
       )) as { promoted: number; retained: number; graduated: number };
       success(
@@ -173,7 +185,10 @@ export default function PromotionsPage() {
           />
           <Select
             label="From Class"
-            options={classes.map((c) => ({ value: c.id, label: `Class ${c.name}` }))}
+            options={classes.map((c) => ({
+              value: c.id,
+              label: /^class\s+/i.test(c.name) ? c.name : `Class ${c.name}`,
+            }))}
             placeholder="Select source class"
             value={sourceClassId}
             onChange={(e) => {
@@ -203,7 +218,10 @@ export default function PromotionsPage() {
           />
           <Select
             label="Target Next Class"
-            options={classes.map((c) => ({ value: c.id, label: `Class ${c.name}` }))}
+            options={classes.map((c) => ({
+              value: c.id,
+              label: /^class\s+/i.test(c.name) ? c.name : `Class ${c.name}`,
+            }))}
             placeholder="Select target class"
             value={targetClassId}
             onChange={(e) => {

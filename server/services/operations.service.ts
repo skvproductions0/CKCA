@@ -601,13 +601,30 @@ export async function executeBulkPromotion(
         continue;
       }
 
-      const nextClassId = item.action === 'PROMOTE' ? item.targetClassId || stu.classId : stu.classId;
-      const nextSectionId =
-        item.targetSectionId !== undefined
-          ? item.targetSectionId
-          : item.action === 'PROMOTE'
-            ? null
-            : stu.sectionId;
+      const isPromote = item.action === 'PROMOTE';
+      const nextClassId = isPromote ? item.targetClassId || stu.classId : stu.classId;
+      let nextSectionId: string | null;
+
+      if (isPromote) {
+        if (item.targetSectionId) {
+          const targetSection = await tx.section.findUnique({
+            where: { id: item.targetSectionId },
+            select: { id: true, classId: true, deletedAt: true },
+          });
+          if (!targetSection || targetSection.deletedAt || targetSection.classId !== nextClassId) {
+            throw new Error(
+              `Selected target section does not belong to the target class for student ${stu.name}.`
+            );
+          }
+          nextSectionId = targetSection.id;
+        } else {
+          nextSectionId =
+            item.targetSectionId === null || nextClassId !== stu.classId ? null : stu.sectionId;
+        }
+      } else {
+        // Retained students stay in their original class and section
+        nextSectionId = stu.sectionId;
+      }
 
       await tx.student.update({
         where: { id: stu.id },
