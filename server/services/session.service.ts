@@ -154,9 +154,11 @@ export async function setActiveAcademicSession(id: string, userId: string, targe
   return activeSession;
 }
 
-export async function assertSessionWritable(academicYearId?: string): Promise<void> {
+export async function assertSessionWritable(
+  academicYearId?: string,
+  db: Pick<ReturnType<typeof getPrismaClient>, 'academicYear'> = getPrismaClient()
+): Promise<void> {
   if (!academicYearId) return;
-  const db = getPrismaClient();
   const session = await db.academicYear.findUnique({ where: { id: academicYearId } });
   if (session && (session.isClosed || !session.isCurrent)) {
     throw new Error(

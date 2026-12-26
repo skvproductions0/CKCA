@@ -426,7 +426,7 @@ export async function printReceiptHTML(
         <div class="addr">UDISE Code: ${escapeHtml(branding.udiseCode)} &nbsp;|&nbsp; Mob: ${escapeHtml(phoneDisplay)}</div>
       </div>
     </div>
-    <div class="banner">FEE PAYMENT RECEIPT</div>
+    <div class="banner">${payment.status === 'CANCELLED' ? 'CANCELLED — VOID RECEIPT' : 'FEE PAYMENT RECEIPT'}</div>
     <div class="row">
       <div class="fld"><span>Receipt No.:</span><span class="val">${escapeHtml(String(payment.receiptNumber || ''))}</span></div>
       <div class="fld" style="max-width:220px;"><span>Date:</span><span class="val">${escapeHtml(payment.paymentDate ? formatDate(payment.paymentDate as string) : '')}</span></div>

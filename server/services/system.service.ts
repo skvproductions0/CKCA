@@ -1,8 +1,9 @@
+import { app } from 'electron';
+import { format } from 'date-fns';
+import { saveSqliteBackup, restoreUploadAssetsFromDbBackup } from './file.service';
 import path from 'path';
 import fs from 'fs';
 import {
-  checkpointDatabaseWal,
-  getDatabasePath,
   getPrismaClient,
   replaceDatabaseFromBackup,
   validateSqliteBackupFile,
@@ -22,6 +23,7 @@ export interface SystemSettings {
   dailyBackupTime: string;
   backupRetentionDays: number;
   lastDailyBackupAt: string | null;
+  dailyBackupError: string | null;
 }
 
 export interface ActiveSessionRecord {
@@ -105,6 +107,7 @@ export async function getSystemSettings(): Promise<SystemSettings> {
     bTime,
     bRetention,
     bLast,
+    bError,
   ] = await Promise.all([
     getSystemConfig('maintenance_mode', 'false'),
     getSystemConfig(
@@ -115,6 +118,7 @@ export async function getSystemSettings(): Promise<SystemSettings> {
     getSystemConfig('daily_backup_time', '02:00'),
     getSystemConfig('backup_retention_days', '30'),
     getSystemConfig('last_daily_backup_at', ''),
+    getSystemConfig('daily_backup_error', ''),
   ]);
 
   return {
@@ -124,6 +128,7 @@ export async function getSystemSettings(): Promise<SystemSettings> {
     dailyBackupTime: bTime || '02:00',
     backupRetentionDays: parseInt(bRetention, 10) || 30,
     lastDailyBackupAt: bLast || null,
+    dailyBackupError: bError || null,
   };
 }
 
@@ -131,6 +136,13 @@ export async function updateSystemSettings(
   data: Partial<SystemSettings>,
   creatorUserId: string
 ): Promise<SystemSettings> {
+  if (data.dailyBackupTime !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(data.dailyBackupTime)) {
+    throw new Error('Choose a valid local backup time.');
+  }
+  if (data.backupRetentionDays !== undefined && (!Number.isInteger(data.backupRetentionDays) ||
+      data.backupRetentionDays < 1 || data.backupRetentionDays > 365)) {
+    throw new Error('Choose a retention period between 1 and 365 days.');
+  }
   const updates: Array<Promise<void>> = [];
 
   if (typeof data.maintenanceMode === 'boolean') {
@@ -566,7 +578,8 @@ function formatBytes(bytes: number): string {
 }
 
 export function getBackupsDirectory(): string {
-  const backupDir = path.join(process.cwd(), 'backups');
+  const base = process.env.CKCA_TEST_DATA_DIR || (app?.isPackaged ? app.getPath('userData') : process.cwd());
+  const backupDir = path.join(base, 'backups');
   if (!fs.existsSync(backupDir)) {
     fs.mkdirSync(backupDir, { recursive: true });
   }
@@ -590,7 +603,7 @@ export async function listBackups(): Promise<BackupFileInfo[]> {
         sizeBytes: stats.size,
         sizeFormatted: formatBytes(stats.size),
         createdAt: stats.mtime.toISOString(),
-        isAutomatic: file.includes('scheduled') || file.includes('auto'),
+        isAutomatic: file.startsWith('backup-scheduled-daily-') || file.startsWith('auto-backup-'),
       });
     } catch {
       // Ignore unreadable file
@@ -605,8 +618,6 @@ export async function createCreatorBackup(
   label: string = 'manual',
   creatorUserId?: string
 ): Promise<{ backupPath: string; filename: string; sizeBytes: number; sizeFormatted: string }> {
-  await checkpointDatabaseWal();
-  const dbPath = getDatabasePath();
   const backupDir = getBackupsDirectory();
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -614,7 +625,7 @@ export async function createCreatorBackup(
   const filename = `backup-${safeLabel}-${timestamp}.db`;
   const backupPath = path.join(backupDir, filename);
 
-  fs.copyFileSync(dbPath, backupPath);
+  await saveSqliteBackup(backupPath, undefined, label === 'pre-restore-safety');
   const stats = fs.statSync(backupPath);
 
   if (creatorUserId) {
@@ -659,12 +670,13 @@ export async function restoreCreatorBackup(
   clearFailedAuthAttempts(rateKey);
 
   validateSqliteBackupFile(backupPath);
+  const { flushPendingLocalDataSync } = await import('./localDataSync.service');
+  await flushPendingLocalDataSync();
 
   // 1. Create an emergency safety backup snapshot of current state before overwrite
-  const safetyBackup = await createCreatorBackup('pre-restore-safety', creatorUserId);
+  const safetyBackup = await createCreatorBackup('pre-restore-safety');
 
-  // 2. Safely disconnect Prisma, clear WAL sidecars, overwrite DB, and reconnect
-  await replaceDatabaseFromBackup(backupPath);
+  await replaceDatabaseFromBackup(backupPath, (staged, files) => restoreUploadAssetsFromDbBackup(backupPath, staged, files));
 
   try {
     const { syncLocalDataFoldersNow } = await import('./localDataSync.service');
@@ -693,28 +705,34 @@ export async function restoreCreatorBackup(
   };
 }
 
-export async function checkAndRunScheduledDailyBackup(): Promise<boolean> {
+let scheduledBackupRunning = false;
+
+export async function checkAndRunScheduledDailyBackup(now = new Date()): Promise<boolean> {
+  if (scheduledBackupRunning) return false;
+  scheduledBackupRunning = true;
   try {
     const settings = await getSystemSettings();
-    if (!settings.dailyBackupEnabled) return false;
+    if (!settings.dailyBackupEnabled || !await getPrismaClient().creatorAccount.count()) return false;
 
-    const todayStr = new Date().toISOString().split('T')[0];
-    if (settings.lastDailyBackupAt === todayStr) {
+    const todayStr = format(now, 'yyyy-MM-dd');
+    if (format(now, 'HH:mm') < settings.dailyBackupTime || settings.lastDailyBackupAt === todayStr) {
       return false; // Already ran today
     }
 
     // Run scheduled backup
-    await createCreatorBackup('scheduled-daily');
+    const saved = await createCreatorBackup('scheduled-daily');
+    if (settings.dailyBackupError) await setSystemConfig('daily_backup_error', '');
     await setSystemConfig('last_daily_backup_at', todayStr);
 
     // Retention cleanup
     if (settings.backupRetentionDays > 0) {
       const allBackups = await listBackups();
-      const cutoff = Date.now() - settings.backupRetentionDays * 24 * 60 * 60 * 1000;
+      const cutoff = now.getTime() - settings.backupRetentionDays * 24 * 60 * 60 * 1000;
       for (const b of allBackups) {
-        if (b.isAutomatic && new Date(b.createdAt).getTime() < cutoff) {
+        if (b.filename !== saved.filename && /^backup-scheduled-daily-\d{4}-\d\d-\d\dT[\d-]+Z\.db$/.test(b.filename) && new Date(b.createdAt).getTime() < cutoff) {
           try {
             fs.unlinkSync(b.filePath);
+            fs.rmSync(path.join(path.dirname(b.filePath), '.assets', b.filename), { recursive: true, force: true });
           } catch {
             // Ignore
           }
@@ -725,7 +743,11 @@ export async function checkAndRunScheduledDailyBackup(): Promise<boolean> {
     return true;
   } catch (err) {
     console.error('Scheduled backup error:', err);
+    const message = err instanceof Error ? err.message : 'Could not save the daily backup.';
+    await setSystemConfig('daily_backup_error', message).catch(() => {});
     return false;
+  } finally {
+    scheduledBackupRunning = false;
   }
 }
 

@@ -7,9 +7,10 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   isLoading: boolean;
-  login: (username: string, password: string, schoolCode?: string) => Promise<User>;
+  login: (username: string, password: string, schoolCode?: string, replacement?: string) => Promise<User>;
   logout: () => Promise<void>;
   isAuthenticated: boolean;
+  hasSignedIn: boolean;
   isCreator: boolean;
   impersonatedSchoolId: string | null;
   enterSchool: (schoolId: string) => Promise<void>;
@@ -26,6 +27,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.getItem('sms_impersonated_school')
   );
   const [isLoading, setIsLoading] = useState(true);
+  // Signing out clears the session, but the installation is already configured.
+  const [hasSignedIn, setHasSignedIn] = useState(false);
 
   function getDesktopApi() {
     if (typeof window === 'undefined' || !window.api || !window.api.auth) {
@@ -41,6 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
           const validUser = await apiCall(() => getDesktopApi().auth.validate(storedToken));
           setUser(validUser);
+          if (validUser) setHasSignedIn(true);
           setToken(storedToken);
 
           // Restore Creator's impersonated school mode if saved
@@ -67,9 +71,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     validateSession();
   }, []);
 
-  const login = useCallback(async (username: string, password: string, schoolCode?: string): Promise<User> => {
-    const result = await apiCall(() => getDesktopApi().auth.login(username, password, schoolCode));
+  const login = useCallback(async (username: string, password: string, schoolCode?: string, replacement?: string): Promise<User> => {
+    const result = await apiCall(() => getDesktopApi().auth.login(username, password, schoolCode, replacement));
     setUser(result.user);
+    setHasSignedIn(true);
     setToken(result.token);
     setImpersonatedSchoolId(null);
     localStorage.setItem('sms_token', result.token);
@@ -114,6 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       logout,
       isAuthenticated: !!user,
+      hasSignedIn,
       isCreator: user?.role === 'CREATOR',
       impersonatedSchoolId,
       enterSchool,

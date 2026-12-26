@@ -5,6 +5,7 @@ import { TopNav } from './TopNav';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
+import { ScreenLockOverlay } from '../security/ScreenLockOverlay';
 
 export function MainLayout() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -56,6 +57,7 @@ export function MainLayout() {
           </main>
         </div>
       </div>
+      <ScreenLockOverlay />
     </div>
   );
 }

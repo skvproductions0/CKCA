@@ -13,6 +13,6 @@
     "declaration": false,
     "moduleResolution": "node"
   },
-  "include": ["electron/**/*", "server/**/*", "prisma/seed.ts"],
+  "include": ["electron/**/*", "server/**/*"],
   "exclude": ["node_modules"]
 }

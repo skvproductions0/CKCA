@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, Edit, Trash2, Phone, Mail, GraduationCap } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Phone, Mail, GraduationCap, FileSpreadsheet } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination, NameAvatar, TableCheckbox } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/Modal';
+import { ExcelImportModal } from '../../components/import/ExcelImportModal';
 import { apiCall } from '../../utils/helpers';
 
 interface TeacherItem {
@@ -35,6 +36,7 @@ export default function TeachersPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showImportModal, setShowImportModal] = useState(false);
 
   const toggleSelect = (rowId: string) =>
     setSelectedIds((prev) => (prev.includes(rowId) ? prev.filter((x) => x !== rowId) : [...prev, rowId]));
@@ -104,16 +106,22 @@ export default function TeachersPage() {
                 <Trash2 className="w-4 h-4 text-ink-muted" />
                 Recycle Bin
                 {deletedCount > 0 && (
-                  <span className="ml-1 px-1.5 py-0.5 text-xs font-semibold rounded-full bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] text-[var(--status-danger-fg)]">
+                  <span className="ml-1 px-1.5 py-0.5 text-xs font-semibold rounded-full bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]">
                     {deletedCount}
                   </span>
                 )}
               </Button>
             )}
             {can('teachers', 'create') && (
-              <Button onClick={() => navigate('/teachers/add')}>
-                <Plus className="w-4 h-4 mr-1.5" /> Add Teacher
-              </Button>
+              <>
+                <Button variant="secondary" onClick={() => setShowImportModal(true)}>
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-500" />
+                  Import Excel
+                </Button>
+                <Button onClick={() => navigate('/teachers/add')}>
+                  <Plus className="w-4 h-4 mr-1.5" /> Add Teacher
+                </Button>
+              </>
             )}
           </div>
         }
@@ -310,6 +318,13 @@ export default function TeachersPage() {
         confirmText="Move to Recycle Bin"
         variant="danger"
         loading={deleting}
+      />
+
+      <ExcelImportModal
+        isOpen={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        kind="teachers"
+        onImported={() => loadTeachers()}
       />
     </div>
   );

@@ -1,6 +1,8 @@
 import { ipcMain, IpcMainInvokeEvent } from 'electron';
 import {
   login,
+  needsSetup,
+  setupAccounts,
   logout,
   validateSession,
   verifyActiveSessionToken,
@@ -21,6 +23,17 @@ import * as sessionService from '../../server/services/session.service';
 import * as systemService from '../../server/services/system.service';
 import * as operationsService from '../../server/services/operations.service';
 import * as documentService from '../../server/services/document.service';
+import * as securityService from '../../server/services/security.service';
+import * as licenseService from '../../server/services/license.service';
+import * as lanService from '../../server/services/lan.service';
+import * as importService from '../../server/services/import.service';
+import {
+  verifyPassword,
+  assertNotRateLimited,
+  recordFailedAuthAttempt,
+  clearFailedAuthAttempts,
+} from '../../server/services/auth.service';
+import { getPrismaClient } from '../../server/database/client';
 import { CrudAction, UserPermissionsMap } from '../../shared/permissions';
 import type { DocumentCategoryTone } from '../../shared/documents';
 
@@ -33,6 +46,7 @@ interface SessionData {
   permissions?: UserPermissionsMap;
   schoolId?: string | null;
   impersonatedSchoolId?: string | null;
+  locked?: boolean;
 }
 
 const sessions = new Map<number, SessionData>();
@@ -102,6 +116,28 @@ async function resolveVerifiedSession(
   return cached;
 }
 
+// The database swap must not race another request or a pending write.
+let activeRequests = 0;
+let restoring = false;
+let shuttingDown = false;
+let drained: (() => void) | undefined;
+
+export async function runScheduledBackup() {
+  if (restoring || shuttingDown || activeRequests) return;
+  activeRequests++;
+  try {
+    await systemService.checkAndRunScheduledDailyBackup();
+  } finally {
+    activeRequests--;
+    if (!activeRequests) drained?.();
+  }
+}
+
+export async function finishPendingRequests() {
+  shuttingDown = true;
+  if (activeRequests) await new Promise<void>(resolve => { drained = resolve; });
+}
+
 function handle(
   channel: string,
   handler: IpcHandler,
@@ -109,8 +145,31 @@ function handle(
   action: CrudAction | 'write' = 'read'
 ) {
   ipcMain.handle(channel, async (event, ...args) => {
+    if (shuttingDown) return { success: false, error: 'CKCA is closing.' };
+    const restore =
+      channel === 'backup:restore' ||
+      channel === 'creator:backup:restore' ||
+      channel === 'security:restoreEncryptedBackup';
+    if (restoring || (restore && activeRequests > 0)) {
+      return { success: false, error: 'Database busy. Wait for the current operation to finish and try again.' };
+    }
+    if (restore) restoring = true;
+    activeRequests++;
     try {
-      if (channel !== 'auth:login' && channel !== 'auth:validate' && channel !== 'auth:logout') {
+      const publicChannels = [
+        'auth:login',
+        'auth:validate',
+        'auth:logout',
+        'auth:needsSetup',
+        'auth:setup',
+        'security:resetWithRecoveryCode',
+      ];
+      if (!publicChannels.includes(channel)) {
+        const lockAllowed = ['security:unlock', 'security:status', 'security:lock'];
+        const cached = getSession(event);
+        if (cached?.locked && !lockAllowed.includes(channel)) {
+          throw new Error('SESSION_LOCKED');
+        }
         const isCreatorChannel = channel.startsWith('creator:');
         const session =
           channel === 'fees:reports' && args[0] === 'pending'
@@ -129,6 +188,13 @@ function handle(
           throw new Error('Access denied. Creator role required.');
         }
 
+        if (channel.startsWith('backup:') && session.role !== 'CREATOR' &&
+            ['backup:setLocalDataLocation', 'backup:selectLocalDataLocation', 'backup:syncLocalData'].includes(channel)) {
+          if (session.schoolId && (await fileService.getStorageInfo(session.schoolId)).schoolOnly) {
+            throw new Error('Only the Creator can manage shared storage.');
+          }
+        }
+
         const mappedFeature = featureService.CHANNEL_FEATURE_MAP[channel];
         if (mappedFeature && session.role !== 'CREATOR') {
           const effectiveSchoolId = getEffectiveSchoolId(event);
@@ -142,18 +208,25 @@ function handle(
         }
       }
       const result = await handler(event, ...args);
+      if (restore) sessions.clear();
       return { success: true, data: result };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'An unexpected error occurred.';
       return { success: false, error: message };
+    } finally {
+      activeRequests--;
+      if (!activeRequests) drained?.();
+      if (restore) restoring = false;
     }
   });
 }
 
 export function registerIpcHandlers(): void {
   // Auth
-  handle('auth:login', async (event, username: unknown, password: unknown, schoolCode?: unknown) => {
-    const result = await login(username as string, password as string, schoolCode as string | undefined);
+  handle('auth:needsSetup', async () => needsSetup());
+  handle('auth:setup', async (_event, admin: unknown, creator: unknown) => setupAccounts(admin as string, creator as string));
+  handle('auth:login', async (event, username: unknown, password: unknown, schoolCode?: unknown, replacement?: unknown) => {
+    const result = await login(username as string, password as string, schoolCode as string | undefined, undefined, replacement as string | undefined);
     sessions.set(event.sender.id, {
       token: result.token,
       userId: result.user.id,
@@ -657,7 +730,7 @@ export function registerIpcHandlers(): void {
 
   // Attendance
   handle('attendance:get', async (event, sectionId: unknown, date: unknown, yearId: unknown) =>
-    attendanceService.getAttendanceForClass(sectionId as string, new Date(date as string), yearId as string, getEffectiveSchoolId(event)), 'attendance', 'read');
+    attendanceService.getAttendanceForClass(sectionId as string, new Date(typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date + 'T00:00:00' : date as string), yearId as string, getEffectiveSchoolId(event)), 'attendance', 'read');
   handle('attendance:save', async (event, data: unknown) => {
     const session = requireAuth(event, 'attendance', 'write');
     return attendanceService.saveAttendance(data as Parameters<typeof attendanceService.saveAttendance>[0], session.userId, getEffectiveSchoolId(event));
@@ -756,20 +829,20 @@ export function registerIpcHandlers(): void {
   // Backup & Files
   handle('backup:create', async (event, customPath?: unknown) => {
     requireAuth(event, 'backup', 'create');
-    return fileService.createBackup(customPath as string | undefined);
+    return fileService.createBackup(customPath as string | undefined, undefined, getEffectiveSchoolId(event));
   });
   handle('backup:createJson', async (event, customPath?: unknown) => {
     requireAuth(event, 'backup', 'create');
-    return fileService.createJsonBackup(customPath as string | undefined);
+    return fileService.createJsonBackup(customPath as string | undefined, undefined, getEffectiveSchoolId(event));
   });
   handle('backup:restore', async (event, path: unknown) => {
     requireAuth(event, 'backup', 'update');
-    await fileService.restoreBackup(path as string);
+    await fileService.restoreBackup(path as string, getEffectiveSchoolId(event));
     return true;
   });
   handle('backup:select', async (event) => {
     requireAuth(event, 'backup', 'read');
-    return fileService.selectBackupFile();
+    return fileService.selectBackupFile(getEffectiveSchoolId(event));
   });
   handle('backup:selectLocation', async (event) => {
     requireAuth(event, 'backup', 'update');
@@ -785,7 +858,7 @@ export function registerIpcHandlers(): void {
   });
   handle('backup:storageInfo', async (event) => {
     requireAuth(event);
-    return fileService.getStorageInfo();
+    return fileService.getStorageInfo(getEffectiveSchoolId(event));
   });
   handle('backup:syncLocalData', async (event) => {
     requireAuth(event, 'backup', 'create');
@@ -793,7 +866,7 @@ export function registerIpcHandlers(): void {
   });
   handle('backup:openFolder', async (event, folderPath: unknown) => {
     requireAuth(event, 'backup', 'read');
-    return fileService.openFolder(folderPath as string);
+    return fileService.openFolder(folderPath as string, getEffectiveSchoolId(event));
   });
   handle('files:save', async (event, buffer: unknown, filename: unknown, subfolder: unknown) => {
     requireAuth(event);
@@ -1047,6 +1120,298 @@ export function registerIpcHandlers(): void {
       getEffectiveSchoolId(event)
     );
   });
+
+  // Phase 2 — Offline Security (Screen Lock, Encrypted Backups, Pendrive, DB Vault, Recovery Codes)
+  handle('security:status', async (event) => {
+    const session = getSession(event);
+    const schoolId = session && session.role !== 'CREATOR' ? session.schoolId || null : null;
+    const lockSettings = await securityService.getScreenLockSettings(schoolId);
+    return { locked: Boolean(session?.locked), lockSettings };
+  });
+  handle('security:lock', async (event) => {
+    const session = getSession(event);
+    if (!session) throw new Error('Not authenticated.');
+    session.locked = true;
+    return { locked: true };
+  });
+  handle('security:unlock', async (event, password: unknown) => {
+    const session = getSession(event);
+    if (!session) throw new Error('Not authenticated. Please login.');
+    const rateKey = `unlock:${session.userId}`;
+    assertNotRateLimited(rateKey);
+    const db = getPrismaClient();
+    const record =
+      session.role === 'CREATOR'
+        ? await db.creatorAccount.findUnique({ where: { id: session.userId } })
+        : await db.user.findUnique({ where: { id: session.userId } });
+    if (!record || !record.isActive || record.deletedAt) {
+      sessions.delete(event.sender.id);
+      throw new Error('Account is no longer active. Please login again.');
+    }
+    if (!(await verifyPassword(String(password || ''), record.passwordHash))) {
+      recordFailedAuthAttempt(rateKey);
+      throw new Error('Incorrect password.');
+    }
+    clearFailedAuthAttempts(rateKey);
+    session.locked = false;
+    return { locked: false };
+  });
+  handle('security:getLockSettings', async (event) => {
+    const session = requireAuth(event);
+    const schoolId = session.role === 'CREATOR' ? null : session.schoolId || null;
+    return securityService.getScreenLockSettings(schoolId);
+  });
+  handle('security:updateLockSettings', async (event, data: unknown) => {
+    const session = requireAuth(event);
+    if (session.role !== 'CREATOR' && !hasPermission(session.role, 'backup', 'update', session.permissions) && !hasPermission(session.role, 'settings', 'update', session.permissions)) {
+      throw new Error('You do not have permission to change screen lock policy.');
+    }
+    const schoolId = session.role === 'CREATOR' ? null : session.schoolId || null;
+    return securityService.updateScreenLockSettings(
+      data as { enabled?: boolean; timeoutMinutes?: number },
+      schoolId,
+      session.userId
+    );
+  });
+  handle('security:createEncryptedBackup', async (event, password: unknown, customDir?: unknown) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR' && !session.impersonatedSchoolId;
+    if (!isCreator) requireAuth(event, 'backup', 'create');
+    return securityService.createEncryptedBackup(password as string, {
+      customDir: customDir ? String(customDir) : undefined,
+      schoolId: isCreator ? undefined : getEffectiveSchoolId(event),
+      userId: session.userId,
+    });
+  });
+  handle('security:selectEncryptedBackup', async (event) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR' && !session.impersonatedSchoolId;
+    if (!isCreator) requireAuth(event, 'backup', 'read');
+    return securityService.selectEncryptedBackupFile();
+  });
+  handle('security:inspectEncryptedBackup', async (event, filePath: unknown) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR' && !session.impersonatedSchoolId;
+    if (!isCreator) requireAuth(event, 'backup', 'read');
+    return securityService.inspectEncryptedBackupHeader(String(filePath || ''));
+  });
+  handle('security:restoreEncryptedBackup', async (event, filePath: unknown, password: unknown, creatorPassword?: unknown) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR' && !session.impersonatedSchoolId;
+    if (!isCreator) requireAuth(event, 'backup', 'update');
+    return securityService.restoreEncryptedBackup(String(filePath || ''), String(password || ''), {
+      schoolId: isCreator ? undefined : getEffectiveSchoolId(event),
+      userId: session.userId,
+      creatorPassword: isCreator ? String(creatorPassword || '') : undefined,
+    });
+  });
+  handle('security:listDrives', async (event) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR' && !session.impersonatedSchoolId;
+    if (!isCreator) requireAuth(event, 'backup', 'read');
+    return securityService.detectRemovableDrives();
+  });
+  handle('security:selectPendriveFolder', async (event) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR' && !session.impersonatedSchoolId;
+    if (!isCreator) requireAuth(event, 'backup', 'create');
+    return securityService.selectPendriveFolder();
+  });
+  handle('security:backupToPendrive', async (event, params: unknown) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR' && !session.impersonatedSchoolId;
+    if (!isCreator) requireAuth(event, 'backup', 'create');
+    const p = (params || {}) as { targetRoot: string; encrypted: boolean; password?: string };
+    return securityService.backupToPendrive({
+      targetRoot: p.targetRoot,
+      encrypted: Boolean(p.encrypted),
+      password: p.password,
+      schoolId: isCreator ? undefined : getEffectiveSchoolId(event),
+      userId: session.userId,
+    });
+  });
+  handle('security:getDbEncryptionStatus', async (event) => {
+    requireAuth(event);
+    return securityService.getDbEncryptionStatus();
+  });
+  handle('security:enableDbEncryption', async (event) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR';
+    if (!isCreator && !hasPermission(session.role, 'backup', 'update', session.permissions)) {
+      throw new Error('Only Creator or Backup Admin can enable database encryption.');
+    }
+    return securityService.enableDbEncryption({
+      userId: session.userId,
+      isCreator,
+      schoolId: isCreator ? undefined : session.schoolId || undefined,
+    });
+  });
+  handle('security:disableDbEncryption', async (event, passwordOrKey: unknown, isRecoveryKey?: unknown) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR';
+    if (!isCreator && !hasPermission(session.role, 'backup', 'update', session.permissions)) {
+      throw new Error('Only Creator or Backup Admin can disable database encryption.');
+    }
+    return securityService.disableDbEncryption({
+      userId: session.userId,
+      isCreator,
+      schoolId: isCreator ? undefined : session.schoolId || undefined,
+      password: isRecoveryKey ? undefined : String(passwordOrKey || ''),
+      recoveryKey: isRecoveryKey ? String(passwordOrKey || '') : undefined,
+    });
+  });
+  handle('security:sealDatabaseNow', async (event) => {
+    const session = requireAuth(event);
+    if (session.role !== 'CREATOR' && !hasPermission(session.role, 'backup', 'update', session.permissions)) {
+      throw new Error('You do not have permission to seal the database vault.');
+    }
+    const ok = await securityService.sealDatabaseAtRest({ removePlaintext: false });
+    return { sealed: ok, status: securityService.getDbEncryptionStatus() };
+  });
+  handle('security:getRecoveryCodesStatus', async (event) => {
+    const session = requireAuth(event);
+    const kind = session.role === 'CREATOR' ? 'creator' : 'user';
+    return securityService.getRecoveryCodesStatus(kind, session.userId);
+  });
+  handle('security:generateRecoveryCodes', async (event, password: unknown) => {
+    const session = requireAuth(event);
+    const kind = session.role === 'CREATOR' ? 'creator' : 'user';
+    return securityService.generateRecoveryCodes({
+      kind,
+      accountId: session.userId,
+      password: String(password || ''),
+      schoolId: kind === 'user' ? session.schoolId || undefined : undefined,
+    });
+  });
+  handle('security:resetWithRecoveryCode', async (_event, params: unknown) => {
+    const p = (params || {}) as {
+      isCreator: boolean;
+      username: string;
+      schoolCode?: string;
+      recoveryCode: string;
+      newPassword: string;
+    };
+    return securityService.resetPasswordWithRecoveryCode(p);
+  });
+
+  // Phase 3 — Commercial Features (Lifetime License, Transfer, Offline LAN, Excel Bulk Import)
+  handle('license:status', async (event) => {
+    requireAuth(event);
+    return licenseService.getLicenseStatus();
+  });
+  handle('license:setPublicKey', async (event, publicKeyPem: unknown) => {
+    const session = requireCreator(event);
+    await licenseService.setTrustedPublicKey(String(publicKeyPem || ''), session.userId);
+    return licenseService.getLicenseStatus();
+  });
+  handle('license:generateKeyPair', async (event) => {
+    requireCreator(event);
+    return licenseService.generateVendorKeyPair();
+  });
+  handle('license:issueKey', async (event, privateKeyPem: unknown, params: unknown) => {
+    requireCreator(event);
+    return licenseService.issueLifetimeLicenseKey(
+      String(privateKeyPem || ''),
+      params as Parameters<typeof licenseService.issueLifetimeLicenseKey>[1]
+    );
+  });
+  handle('license:reissueFromReceipt', async (event, privateKeyPem: unknown, receipt: unknown, newMachineId: unknown) => {
+    requireCreator(event);
+    return licenseService.reissueLicenseForNewMachine(
+      String(privateKeyPem || ''),
+      String(receipt || ''),
+      String(newMachineId || '')
+    );
+  });
+  handle('license:activate', async (event, licenseKey: unknown) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR';
+    if (!isCreator && !hasPermission(session.role, 'settings', 'update', session.permissions)) {
+      throw new Error('Only Creator or Super Admin can activate a license.');
+    }
+    return licenseService.activateLicense(String(licenseKey || ''), {
+      userId: session.userId,
+      isCreator,
+      schoolId: isCreator ? undefined : session.schoolId || undefined,
+    });
+  });
+  handle('license:deactivateForTransfer', async (event) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR';
+    if (!isCreator && !hasPermission(session.role, 'settings', 'update', session.permissions)) {
+      throw new Error('Only Creator or Super Admin can transfer a license.');
+    }
+    return licenseService.deactivateForTransfer({
+      userId: session.userId,
+      isCreator,
+      schoolId: isCreator ? undefined : session.schoolId || undefined,
+    });
+  });
+
+  handle('lan:status', async (event) => {
+    requireAuth(event);
+    return lanService.getLanServerStatus();
+  });
+  handle('lan:start', async (event, port?: unknown) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR';
+    if (!isCreator && !hasPermission(session.role, 'settings', 'update', session.permissions)) {
+      throw new Error('Only Creator or Super Admin can start the LAN server.');
+    }
+    return lanService.startLanServer(Number(port) || 4747, {
+      userId: session.userId,
+      isCreator,
+      schoolId: isCreator ? undefined : session.schoolId || undefined,
+    });
+  });
+  handle('lan:stop', async (event) => {
+    const session = requireAuth(event);
+    const isCreator = session.role === 'CREATOR';
+    if (!isCreator && !hasPermission(session.role, 'settings', 'update', session.permissions)) {
+      throw new Error('Only Creator or Super Admin can stop the LAN server.');
+    }
+    return lanService.stopLanServer({
+      userId: session.userId,
+      isCreator,
+      schoolId: isCreator ? undefined : session.schoolId || undefined,
+    });
+  });
+
+  handle('imports:saveTemplate', async (event, kind: unknown) => {
+    const targetKind = kind === 'teachers' ? 'teachers' : 'students';
+    requireAuth(event, targetKind, 'create');
+    return importService.saveImportTemplateWithDialog(targetKind);
+  });
+  handle('imports:preview', async (event, kind: unknown, buffer: unknown) => {
+    const targetKind = kind === 'teachers' ? 'teachers' : 'students';
+    requireAuth(event, targetKind, 'create');
+    const raw = buffer instanceof Uint8Array ? Buffer.from(buffer) : Buffer.from(buffer as ArrayBuffer);
+    return importService.previewExcelImport(targetKind, raw, getEffectiveSchoolId(event));
+  });
+  handle('imports:commit', async (event, kind: unknown, buffer: unknown, options?: unknown) => {
+    const targetKind = kind === 'teachers' ? 'teachers' : 'students';
+    const session = requireAuth(event, targetKind, 'create');
+    const raw = buffer instanceof Uint8Array ? Buffer.from(buffer) : Buffer.from(buffer as ArrayBuffer);
+    const opts = (options || {}) as { academicYearId?: string; createMissingClasses?: boolean };
+    return importService.commitExcelImport(targetKind, raw, {
+      userId: session.userId,
+      schoolId: getEffectiveSchoolId(event),
+      academicYearId: opts.academicYearId,
+      createMissingClasses: opts.createMissingClasses,
+    });
+  });
+}
+
+export async function stopLanServerOnQuit(): Promise<void> {
+  await lanService.stopLanServer().catch(() => {});
+}
+
+export async function sealDatabaseOnQuitIfEnabled(): Promise<void> {
+  try {
+    await securityService.sealDatabaseAtRest({ removePlaintext: true });
+  } catch (err) {
+    console.error('Failed to seal database vault on exit:', err);
+  }
 }
 
 export function cleanupSession(webContentsId: number): void {

@@ -31,9 +31,7 @@ export async function getSchoolSettings(schoolId?: string) {
     }
   }
 
-  if (!settings) {
-    settings = await db.schoolSetting.findFirst();
-  }
+  if (!settings && schoolId) throw new Error('School not found.');
 
   if (settings && (schoolId || settings.schoolId)) {
     const targetSchoolId = schoolId || settings.schoolId;

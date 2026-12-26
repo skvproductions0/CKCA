@@ -11,11 +11,14 @@ import {
   ShieldCheck,
   FileCode,
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiCall, formatDateTime } from '../../utils/helpers';
 import { BackupFileInfo } from '../../types';
+import { OfflineSecurityPanel } from '../../components/security/OfflineSecurityPanel';
 
 export default function CreatorBackupPage() {
+  const { logout } = useAuth();
   const { success, error: showError } = useToast();
 
   const [backups, setBackups] = useState<BackupFileInfo[]>([]);
@@ -74,10 +77,10 @@ export default function CreatorBackupPage() {
       const res = await apiCall(() =>
         window.api.creator.backup.restore(restoreModal.filePath, creatorPassword)
       );
-      success(res.message || 'Database restored successfully!');
+      success((res.message || 'Database restored.') + ' Please sign in again.');
       setRestoreModal(null);
       setCreatorPassword('');
-      await loadBackups();
+      await logout();
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to restore database');
     } finally {
@@ -273,6 +276,8 @@ export default function CreatorBackupPage() {
       </div>
 
       {/* Create Manual Backup Modal */}
+      <OfflineSecurityPanel variant="creator" onRestored={() => loadBackups()} />
+
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="bg-[#0f172a] border border-slate-800 rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">

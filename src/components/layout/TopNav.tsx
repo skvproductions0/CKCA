@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, LogOut, Moon, Sun, ChevronDown, User, Search } from 'lucide-react';
+import { Bell, LogOut, Moon, Sun, ChevronDown, User, Search, Lock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { ROLE_LABELS, apiCall, hasPermission } from '../../utils/helpers';
 import { navItems } from './Sidebar';
+import { requestScreenLock } from '../security/ScreenLockOverlay';
 
 export function TopNav() {
   const { user, logout } = useAuth();
@@ -151,6 +152,14 @@ export function TopNav() {
 
       {/* Right: Circular Theme Toggle, Notifications & User Pill */}
       <div className="flex items-center gap-2 flex-shrink-0">
+        <button
+          onClick={requestScreenLock}
+          className="w-9 h-9 rounded-full bg-surface-muted border border-subtle hover:bg-surface-hover text-ink-secondary flex items-center justify-center transition-colors"
+          title="Lock Screen (Ctrl+Shift+L)"
+        >
+          <Lock className="w-4 h-4" />
+        </button>
+
         <button
           onClick={toggleDarkMode}
           className="w-9 h-9 rounded-full bg-surface-muted border border-subtle hover:bg-surface-hover text-ink-secondary flex items-center justify-center transition-colors"

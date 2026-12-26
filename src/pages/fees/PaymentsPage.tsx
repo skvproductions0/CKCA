@@ -10,6 +10,7 @@ import {
   User,
   ExternalLink,
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, EmptyState, Badge, Pagination, NameAvatar, TableCheckbox } from '../../components/ui/Common';
@@ -44,6 +45,8 @@ interface PaymentItem {
 export default function PaymentsPage() {
   const { academicYear, schoolSettings } = useApp();
   const { success, error: showError } = useToast();
+  const { can } = useAuth();
+  const canCancel = can('payments', 'delete');
   const navigate = useNavigate();
 
   const [payments, setPayments] = useState<PaymentItem[]>([]);
@@ -88,7 +91,7 @@ export default function PaymentsPage() {
   };
 
   const handleCancel = async () => {
-    if (!cancelId) return;
+    if (!cancelId || cancelling) return;
     setCancelling(true);
     try {
       await apiCall(() => window.api.fees.cancelPayment(cancelId));
@@ -279,7 +282,7 @@ export default function PaymentsPage() {
                             >
                               <Printer className="w-4 h-4" />
                             </button>
-                            {p.status === 'COMPLETED' && (
+                            {canCancel && p.status === 'COMPLETED' && (
                               <button
                                 type="button"
                                 onClick={() => setCancelId(p.id)}
@@ -438,7 +441,7 @@ export default function PaymentsPage() {
 
             {/* Action Buttons in Modal */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-subtle">
-              {viewPayment.status === 'COMPLETED' ? (
+              {canCancel && viewPayment.status === 'COMPLETED' ? (
                 <button
                   type="button"
                   onClick={() => {

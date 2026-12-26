@@ -17,18 +17,17 @@ Production-oriented **offline-first** school management desktop app for Windows,
 
 ## Prerequisites
 
-- Node.js 18+ and npm
+- Node.js 20.1+ and npm
 - Windows (for `.exe` packaging)
 
 ## Setup
 
 ```bash
-cd "CK CAREER ACADEMY"
+cd CKCA
 npm install
-npm run db:setup
 ```
 
-`db:setup` runs Prisma generate, pushes the schema to SQLite, and seeds demo data.
+The desktop build creates an empty database template from the Prisma schema. Use `db:setup` only on disposable demo installations. It runs the development seed.
 
 ## Development
 
@@ -40,15 +39,20 @@ npm run electron:dev
 
 Use the **Electron window** (not the browser alone) so `window.api` IPC works.
 
-### Demo logins
+### First run and account changes
 
-| Username   | Password | Role         |
-| ---------- | -------- | ------------ |
-| admin      | admin123 | Super Admin  |
-| principal  | admin123 | Principal    |
-| accountant | admin123 | Accountant   |
-| teacher1   | admin123 | Teacher      |
-| reception  | admin123 | Receptionist |
+On a fresh installation, the owner chooses distinct passwords for `admin` (school code `CKCA01`) and `creator` (Creator Portal). Save both securely. On an existing installation, sign in with the current password. The app asks for a replacement when the account uses a retired demo password or a reset is pending.
+
+### Backups
+
+- The school Backup & Restore page exports that school only. Use JSON for a single portable file. For SQLite, keep the accompanying `.assets` folder alongside the database.
+- Restore into the matching school. The current license, feature controls, Creator account and other schools remain in place. A safety snapshot is taken first. Sign in again after restore.
+- The Creator console manages full-system SQLite backups. Scheduled backups run while CKCA is open, once per local day at or after the configured time. A missed time can be caught on opening later that day. A separate exit backup runs when enabled.
+- Store backups and local JSON folders in a protected location. They contain private records and are unencrypted. Keep a separate offline copy and test restoring it.
+
+### Test with temporary data
+
+Run `npm run test:phase1` for isolated integration checks. For desktop coverage build the app first, then set `CKCA_TEST_DESKTOP=1` for the test process.
 
 ## Build Windows installer
 
@@ -56,7 +60,7 @@ Use the **Electron window** (not the browser alone) so `window.api` IPC works.
 npm run electron:build
 ```
 
-Output is under `release/`.
+Output is under `release/`. The packaging check rejects working databases and local data folders and verifies the generated database template and Prisma runtime.
 
 ## Project structure
 

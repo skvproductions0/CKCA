@@ -1,13 +1,15 @@
 import { useState, useEffect } from 'react';
 import { Database, Download, Upload, AlertTriangle, FolderOpen, HardDrive, RefreshCw, FileJson, RotateCcw } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
-import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { PageHeader, LoadingSpinner } from '../../components/ui/Common';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/Modal';
+import { OfflineSecurityPanel } from '../../components/security/OfflineSecurityPanel';
 import { formatDateTime, apiCall } from '../../utils/helpers';
 
 interface StorageInfo {
+  schoolOnly: boolean;
   databasePath: string;
   uploadsPath: string;
   backupsPath: string;
@@ -18,7 +20,7 @@ interface StorageInfo {
 
 export default function BackupPage() {
   const { success, error: showError } = useToast();
-  const { refreshSettings } = useApp();
+  const { logout } = useAuth();
   const [backingUp, setBackingUp] = useState(false);
   const [backingUpJson, setBackingUpJson] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -143,10 +145,9 @@ export default function BackupPage() {
     setRestoring(true);
     try {
       await apiCall(() => window.api.backup.restore(restorePath));
-      await refreshSettings();
-      await Promise.all([loadAudit(), loadStorageInfo()]);
-      success('Database and photos restored successfully! All data and local JSON folders are up to date.');
       setShowRestoreConfirm(false);
+      success('Database restored. Sign in again to load the restored school and academic year.');
+      await logout();
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Restore failed');
     } finally {
@@ -163,12 +164,12 @@ export default function BackupPage() {
           <div className="flex items-center gap-3 mb-4">
             <div className="p-3 rounded-xl pastel-mint"><Download className="w-6 h-6" /></div>
             <div>
-              <h3 className="font-semibold">Create Full Backup</h3>
-              <p className="text-sm text-ink-muted">Save database records, photos, documents &amp; logos as JSON or SQLite (.db)</p>
+              <h3 className="font-semibold">Back Up This School</h3>
+              <p className="text-sm text-ink-muted">Includes this school’s records, photos, documents and logos. Creator settings and other schools stay separate.</p>
             </div>
           </div>
           <p className="text-sm text-ink-secondary mb-4">
-            Creates a timestamped snapshot named <code className="bg-surface-muted px-1 rounded">school-backup-YYYY-MM-DD_HH-mm-ss.json</code> or <code className="bg-surface-muted px-1 rounded">.db</code>
+            JSON includes attachments in one file. When moving a SQLite backup, copy the <code>.assets</code> folder alongside the <code>.db</code> file to keep photos and documents.
           </p>
           <div className="flex flex-wrap gap-2.5">
             <Button onClick={handleJsonBackup} loading={backingUpJson}>
@@ -196,7 +197,16 @@ export default function BackupPage() {
         </div>
       </div>
 
-      {storageInfo && (
+      {storageInfo?.schoolOnly && (
+        <div className="card p-5 mb-6 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="font-semibold">School backups</h3>
+            <p className="text-xs text-ink-muted break-all">{storageInfo.backupsPath}</p>
+          </div>
+          <Button variant="secondary" onClick={() => handleOpenFolder(storageInfo.backupsPath)}>Open Folder</Button>
+        </div>
+      )}
+      {storageInfo && !storageInfo.schoolOnly && (
         <div className="card p-5 mb-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
             <div className="flex items-center gap-2.5">
@@ -265,7 +275,7 @@ export default function BackupPage() {
             {[
               { label: 'Database File (SQLite Primary Engine)', path: storageInfo.databasePath },
               { label: 'Photos & Documents Folder', path: storageInfo.uploadsPath },
-              { label: 'Backups Folder (JSON & SQLite auto/manual backups)', path: storageInfo.backupsPath },
+              { label: 'School backups (JSON & SQLite)', path: storageInfo.backupsPath },
             ].map((item) => (
               <div
                 key={item.label}
@@ -307,12 +317,14 @@ export default function BackupPage() {
         )}
       </div>
 
+      <OfflineSecurityPanel variant="school" onRestored={() => loadAudit()} />
+
       <ConfirmDialog
         isOpen={showRestoreConfirm}
         onClose={() => setShowRestoreConfirm(false)}
         onConfirm={handleRestore}
         title="Restore Database"
-        message={`This will replace the current data with the selected backup (${restorePath.split(/[\\/]/).pop()}). A safety backup will be created first. Continue?`}
+        message={`This will replace only this school’s records with the selected backup (${restorePath.split(/[\\/]/).pop()}). A safety backup will be created first. You will need to sign in again. Continue?`}
         confirmText="Restore"
         variant="danger"
         loading={restoring}

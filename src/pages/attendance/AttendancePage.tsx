@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Save,
   CheckCircle,
@@ -8,6 +8,7 @@ import {
   Users,
   Search,
 } from 'lucide-react';
+import { format } from 'date-fns';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader, LoadingSpinner, EmptyState } from '../../components/ui/Common';
@@ -28,7 +29,7 @@ interface StudentInfo {
 
 interface AttendanceRecord {
   student: StudentInfo;
-  status: AttendanceStatus;
+  status: AttendanceStatus | null;
   remarks?: string;
 }
 
@@ -41,7 +42,7 @@ export default function AttendancePage() {
   >([]);
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedSection, setSelectedSection] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -67,8 +68,14 @@ export default function AttendancePage() {
     }
   };
 
+  const loadId = useRef(0);
   const loadAttendance = async () => {
-    if (!selectedSection || !academicYear?.id) return;
+    const request = ++loadId.current;
+    setRecords([]);
+    if (!selectedSection || !academicYear?.id || !date) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = (await apiCall(() =>
@@ -80,26 +87,23 @@ export default function AttendancePage() {
         }[];
       };
 
+      if (request !== loadId.current) return;
       setRecords(
         (data.records || []).map((r) => ({
           student: r.student,
-          status: r.attendance?.status || 'PRESENT',
+          status: r.attendance?.status ?? null,
           remarks: r.attendance?.remarks || '',
         }))
       );
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to load attendance');
     } finally {
-      setLoading(false);
+      if (request === loadId.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (selectedSection) {
-      loadAttendance();
-    } else {
-      setRecords([]);
-    }
+    loadAttendance();
   }, [selectedSection, date, academicYear?.id]);
 
   const updateStatus = (studentId: string, status: AttendanceStatus) => {
@@ -120,13 +124,17 @@ export default function AttendancePage() {
 
   const handleSave = async () => {
     if (!selectedSection || !academicYear?.id) return;
+    if (!records.length || records.some(r => !r.status)) {
+      showError('Mark all students before saving attendance.');
+      return;
+    }
     setSaving(true);
     try {
       await apiCall(() =>
         window.api.attendance.save({
           sectionId: selectedSection,
           academicYearId: academicYear.id,
-          date: new Date(date),
+          date: new Date(date + 'T00:00:00'),
           records: records.map((r) => ({
             studentId: r.student.id,
             status: r.status,
@@ -161,6 +169,7 @@ export default function AttendancePage() {
   const presentCount = records.filter((r) => r.status === 'PRESENT').length;
   const absentCount = records.filter((r) => r.status === 'ABSENT').length;
   const leaveCount = records.filter((r) => r.status === 'LEAVE').length;
+  const unmarked = totalCount - presentCount - absentCount - leaveCount;
   const presentPercentage =
     totalCount > 0 ? Math.round((presentCount / totalCount) * 100) : 0;
 
@@ -216,7 +225,7 @@ export default function AttendancePage() {
               </label>
               <button
                 type="button"
-                onClick={() => setDate(new Date().toISOString().split('T')[0])}
+                onClick={() => setDate(format(new Date(), 'yyyy-MM-dd'))}
                 className="text-[11px] text-primary hover:underline font-medium"
               >
                 Today
@@ -261,7 +270,7 @@ export default function AttendancePage() {
             <p className="text-2xl font-bold text-ink mt-1">
               {totalCount}
             </p>
-            <span className="text-[11px] text-ink-muted">Enrolled in section</span>
+            <span className="text-[11px] text-ink-muted">{unmarked ? `${unmarked} unmarked` : "All marked"}</span>
           </div>
 
           <div className="card p-4 bg-surface border-subtle">
@@ -417,6 +426,7 @@ export default function AttendancePage() {
                             <p className="font-semibold text-ink text-sm">
                               {s.name}
                             </p>
+                            {!r.status && <span className="text-xs font-semibold text-amber-600">Unmarked</span>}
                             {s.admissionNumber && (
                               <span className="font-mono text-[11px] text-ink-muted block">
                                 {s.admissionNumber}
@@ -491,11 +501,13 @@ export default function AttendancePage() {
               <strong className="text-[var(--status-danger-fg)]">{absentCount} Absent</strong>,{' '}
               <strong className="text-[var(--status-warning-fg)]">{leaveCount} Leave</strong> out of{' '}
               <strong>{totalCount}</strong> students.
+              {unmarked > 0 && <strong className="ml-2 text-amber-600">{unmarked} still unmarked</strong>}
             </p>
 
             <Button
               onClick={handleSave}
               loading={saving}
+              disabled={loading || unmarked > 0}
               className="w-full sm:w-auto px-6 flex items-center justify-center gap-2"
             >
               <Save className="w-4 h-4" /> Save Attendance

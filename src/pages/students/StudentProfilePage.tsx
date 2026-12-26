@@ -329,12 +329,17 @@ export default function StudentProfilePage() {
     }
   };
 
+  const classLabel = cls?.name
+    ? `Class ${cls.name.replace(/^(class\s+)+/i, '') || cls.name}${sec?.name ? `-${sec.name}` : ''}`
+    : 'Unassigned Class';
+  const rollLabel = typeof s.rollNumber === 'string' && s.rollNumber.trim() ? `Roll ${s.rollNumber.trim()}` : null;
+
   return (
     <div>
       <div className="flex items-center gap-3 mb-6">
         <Button variant="ghost" onClick={() => navigate('/students')}><ArrowLeft className="w-4 h-4" /></Button>
         <div className="flex-1">
-          <PageHeader title={studentName} subtitle={`${s.admissionNumber} • Class ${cls?.name}-${sec?.name}`} />
+          <PageHeader title={studentName} subtitle={`${s.admissionNumber} • ${classLabel}`} />
         </div>
         {/* 3-dot menu in the top right of the header */}
         <ProfileMenu
@@ -363,8 +368,8 @@ export default function StudentProfilePage() {
           <h2 className="font-semibold text-lg">{studentName}</h2>
           <p className="text-sm text-ink-muted">{s.admissionNumber as string}</p>
           <div className="mt-3 flex justify-center gap-2 flex-wrap">
-            <Badge variant="info">Class {cls?.name}-{sec?.name}</Badge>
-            <Badge variant="gray">Roll {s.rollNumber as string}</Badge>
+            <Badge variant="info">{classLabel}</Badge>
+            {rollLabel && <Badge variant="gray">{rollLabel}</Badge>}
           </div>
           {(s.isDemo as boolean) && <div className="mt-2"><Badge variant="warning">Demo Data</Badge></div>}
           <div className="mt-4 space-y-2">

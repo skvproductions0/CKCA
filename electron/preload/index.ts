@@ -4,7 +4,10 @@ const api = {
   invoke: (channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args),
 
   auth: {
-    login: (username: string, password: string, schoolCode?: string) => ipcRenderer.invoke('auth:login', username, password, schoolCode),
+    needsSetup: () => ipcRenderer.invoke('auth:needsSetup'),
+    setup: (admin: string, creator: string) => ipcRenderer.invoke('auth:setup', admin, creator),
+    login: (username: string, password: string, schoolCode?: string, replacement?: string) =>
+      ipcRenderer.invoke('auth:login', username, password, schoolCode, replacement),
     logout: () => ipcRenderer.invoke('auth:logout'),
     validate: (token: string) => ipcRenderer.invoke('auth:validate', token),
     createUser: (data: unknown) => ipcRenderer.invoke('auth:createUser', data),
@@ -293,6 +296,70 @@ const api = {
       ipcRenderer.invoke('documents:exportPdf', html, suggestedFilename),
     getSystemRefs: (academicYearId?: string) =>
       ipcRenderer.invoke('documents:systemRefs', academicYearId),
+  },
+
+  security: {
+    status: () => ipcRenderer.invoke('security:status'),
+    lock: () => ipcRenderer.invoke('security:lock'),
+    unlock: (password: string) => ipcRenderer.invoke('security:unlock', password),
+    getLockSettings: () => ipcRenderer.invoke('security:getLockSettings'),
+    updateLockSettings: (data: { enabled?: boolean; timeoutMinutes?: number }) =>
+      ipcRenderer.invoke('security:updateLockSettings', data),
+    createEncryptedBackup: (password: string, customDir?: string) =>
+      ipcRenderer.invoke('security:createEncryptedBackup', password, customDir),
+    selectEncryptedBackup: () => ipcRenderer.invoke('security:selectEncryptedBackup'),
+    inspectEncryptedBackup: (filePath: string) =>
+      ipcRenderer.invoke('security:inspectEncryptedBackup', filePath),
+    restoreEncryptedBackup: (filePath: string, password: string, creatorPassword?: string) =>
+      ipcRenderer.invoke('security:restoreEncryptedBackup', filePath, password, creatorPassword),
+    listDrives: () => ipcRenderer.invoke('security:listDrives'),
+    selectPendriveFolder: () => ipcRenderer.invoke('security:selectPendriveFolder'),
+    backupToPendrive: (params: { targetRoot: string; encrypted: boolean; password?: string }) =>
+      ipcRenderer.invoke('security:backupToPendrive', params),
+    getDbEncryptionStatus: () => ipcRenderer.invoke('security:getDbEncryptionStatus'),
+    enableDbEncryption: () => ipcRenderer.invoke('security:enableDbEncryption'),
+    disableDbEncryption: (passwordOrKey: string, isRecoveryKey?: boolean) =>
+      ipcRenderer.invoke('security:disableDbEncryption', passwordOrKey, isRecoveryKey),
+    sealDatabaseNow: () => ipcRenderer.invoke('security:sealDatabaseNow'),
+    getRecoveryCodesStatus: () => ipcRenderer.invoke('security:getRecoveryCodesStatus'),
+    generateRecoveryCodes: (password: string) =>
+      ipcRenderer.invoke('security:generateRecoveryCodes', password),
+    resetWithRecoveryCode: (params: {
+      isCreator: boolean;
+      username: string;
+      schoolCode?: string;
+      recoveryCode: string;
+      newPassword: string;
+    }) => ipcRenderer.invoke('security:resetWithRecoveryCode', params),
+  },
+
+  license: {
+    status: () => ipcRenderer.invoke('license:status'),
+    setPublicKey: (publicKeyPem: string) => ipcRenderer.invoke('license:setPublicKey', publicKeyPem),
+    generateKeyPair: () => ipcRenderer.invoke('license:generateKeyPair'),
+    issueKey: (privateKeyPem: string, params: unknown) =>
+      ipcRenderer.invoke('license:issueKey', privateKeyPem, params),
+    reissueFromReceipt: (privateKeyPem: string, receipt: string, newMachineId: string) =>
+      ipcRenderer.invoke('license:reissueFromReceipt', privateKeyPem, receipt, newMachineId),
+    activate: (licenseKey: string) => ipcRenderer.invoke('license:activate', licenseKey),
+    deactivateForTransfer: () => ipcRenderer.invoke('license:deactivateForTransfer'),
+  },
+
+  lan: {
+    status: () => ipcRenderer.invoke('lan:status'),
+    start: (port?: number) => ipcRenderer.invoke('lan:start', port),
+    stop: () => ipcRenderer.invoke('lan:stop'),
+  },
+
+  imports: {
+    saveTemplate: (kind: 'students' | 'teachers') => ipcRenderer.invoke('imports:saveTemplate', kind),
+    preview: (kind: 'students' | 'teachers', buffer: ArrayBuffer | Uint8Array) =>
+      ipcRenderer.invoke('imports:preview', kind, buffer),
+    commit: (
+      kind: 'students' | 'teachers',
+      buffer: ArrayBuffer | Uint8Array,
+      options?: { academicYearId?: string; createMissingClasses?: boolean }
+    ) => ipcRenderer.invoke('imports:commit', kind, buffer, options),
   },
 };
 

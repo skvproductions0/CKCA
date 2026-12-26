@@ -9,6 +9,7 @@ import {
 import { useToast } from '../../context/ToastContext';
 import { apiCall } from '../../utils/helpers';
 import { SystemSettingsData } from '../../types';
+import { CommercialPanel } from '../../components/commercial/CommercialPanel';
 
 export default function CreatorSettingsPage() {
   const { success, error: showError } = useToast();
@@ -186,7 +187,7 @@ export default function CreatorSettingsPage() {
                 <div>
                   <h3 className="text-base font-bold text-white">Automated Daily Backups</h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Schedule automated database snapshots and set retention retention limits.
+                    Uses this computer’s local time. If CKCA is closed, the backup runs when it next opens after the scheduled time.
                   </p>
                 </div>
               </div>
@@ -247,6 +248,9 @@ export default function CreatorSettingsPage() {
               </div>
             </div>
 
+            {settings.dailyBackupError && (
+              <p role="alert" className="text-sm text-rose-300 break-all">Daily backup failed. {settings.dailyBackupError}</p>
+            )}
             {settings.lastDailyBackupAt && (
               <div className="p-3 bg-slate-900/60 rounded-lg border border-slate-800 text-xs flex items-center justify-between">
                 <span className="text-slate-400">Last Automated Daily Run:</span>
@@ -288,6 +292,9 @@ export default function CreatorSettingsPage() {
               </div>
             </div>
           </div>
+
+          {/* Commercial Licensing, Transfer & Offline LAN */}
+          <CommercialPanel />
         </div>
       )}
     </div>

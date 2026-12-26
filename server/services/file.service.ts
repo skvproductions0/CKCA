@@ -1,8 +1,11 @@
+import { createHash, randomUUID } from 'crypto';
+import { PrismaClient } from '@prisma/client';
 import path from 'path';
 import fs from 'fs';
 import { app, dialog, shell } from 'electron';
 import {
-  checkpointDatabaseWal,
+  createSchoolSnapshot,
+  snapshotDatabase,
   getDatabasePath,
   getPrismaClient,
   isDevelopment,
@@ -163,7 +166,15 @@ export function getUploadsPath(): string {
   return base;
 }
 
-export async function getBackupsPath(): Promise<string> {
+export async function getBackupsPath(schoolId?: string): Promise<string> {
+  const base = await backupRoot(schoolId);
+  if (!schoolId) return base;
+  const folder = path.join(base, 'schools', createHash('sha256').update(schoolId).digest('hex').slice(0, 20));
+  fs.mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
+async function backupRoot(schoolId?: string): Promise<string> {
   const testDirOverride = process.env.CKCA_TEST_DATA_DIR?.trim();
   if (testDirOverride) {
     const testBackups = path.resolve(testDirOverride, 'backups');
@@ -172,7 +183,7 @@ export async function getBackupsPath(): Promise<string> {
   }
 
   const db = getPrismaClient();
-  const settings = await db.schoolSetting.findFirst();
+  const settings = schoolId ? await db.schoolSetting.findFirst({ where: { schoolId } }) : null;
 
   if (settings?.backupLocation && fs.existsSync(settings.backupLocation)) {
     return settings.backupLocation;
@@ -240,7 +251,8 @@ export function deleteManagedUploadFile(filePath?: string | null): void {
   }
 }
 
-export async function getStorageInfo(): Promise<{
+export async function getStorageInfo(schoolId?: string): Promise<{
+  schoolOnly: boolean;
   databasePath: string;
   uploadsPath: string;
   backupsPath: string;
@@ -249,10 +261,16 @@ export async function getStorageInfo(): Promise<{
   isCustomLocalDataPath: boolean;
 }> {
   const localDataInfo = await resolveLocalDataPath();
+  const schoolOnly = !!schoolId && await getPrismaClient().school.count() > 1;
+  if (schoolOnly) {
+    return { schoolOnly, databasePath: '', uploadsPath: '', backupsPath: await getBackupsPath(schoolId),
+      localDataPath: '', defaultLocalDataPath: '', isCustomLocalDataPath: false };
+  }
   return {
+    schoolOnly,
     databasePath: path.resolve(getDatabasePath()),
     uploadsPath: path.resolve(getUploadsPath()),
-    backupsPath: path.resolve(await getBackupsPath()),
+    backupsPath: path.resolve(await getBackupsPath(schoolId)),
     localDataPath: localDataInfo.localDataPath,
     defaultLocalDataPath: localDataInfo.defaultLocalDataPath,
     isCustomLocalDataPath: localDataInfo.isCustom,
@@ -288,12 +306,15 @@ export async function assertManagedFilePath(filePath: string, allowLocalData = t
   return resolved;
 }
 
-export async function openFolder(folderPath: string): Promise<string> {
+export async function openFolder(folderPath: string, schoolId?: string): Promise<string> {
   if (!folderPath || typeof folderPath !== 'string' || folderPath.includes('\0')) {
     throw new Error('Invalid folder path.');
   }
   const resolved = path.resolve(folderPath);
-  const storage = await getStorageInfo();
+  const storage = await getStorageInfo(schoolId);
+  if (storage.schoolOnly && !isPathUnderRoot(resolved, storage.backupsPath)) {
+    throw new Error('Shared storage is only available to the Creator.');
+  }
   const allowedRoots = [
     path.resolve(storage.localDataPath),
     path.resolve(storage.uploadsPath),
@@ -326,31 +347,36 @@ export async function autoBackupIfEnabled(): Promise<string | null> {
     const dbPath = getDatabasePath();
     if (!fs.existsSync(dbPath)) return null;
 
-    await checkpointDatabaseWal();
     const backupDir = await getBackupsPath();
     if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
 
-    const date = new Date().toISOString().split('T')[0];
+    const date = new Date().toISOString().replace(/[:.]/g, '-');
     const backupPath = path.join(backupDir, `auto-backup-${date}.db`);
-    fs.copyFileSync(dbPath, backupPath);
-    await backupUploadAssetsAlongsideDb(backupPath).catch(() => {});
+    await saveSqliteBackup(backupPath);
 
     try {
       const { exportFullJsonSnapshot } = await import('./localDataSync.service');
       const jsonBackupPath = path.join(backupDir, `auto-backup-${date}.json`);
       await exportFullJsonSnapshot(jsonBackupPath);
-    } catch {
-      // Non-fatal if JSON auto-backup fails
+    } catch (error) {
+      console.error('Automatic JSON backup failed', error);
     }
 
     // Keep at most 10 recent auto-backups per extension
     for (const ext of ['.db', '.json']) {
       const autoFiles = fs
         .readdirSync(backupDir)
-        .filter((f) => f.startsWith('auto-backup-') && f.endsWith(ext))
+        .filter(f => /^auto-backup-\d{4}-\d{2}-\d{2}(T[\d-]+Z)?\.(db|json)$/.test(f) && f.endsWith(ext))
         .sort()
         .reverse();
-      for (const oldFile of autoFiles.slice(10)) {
+      // Keep the latest successful backup for each of the last ten days.
+      const days = new Set<string>();
+      for (const oldFile of autoFiles) {
+        const day = oldFile.slice('auto-backup-'.length, 'auto-backup-YYYY-MM-DD'.length);
+        if (!days.has(day) && days.size < 10) {
+          days.add(day);
+          continue;
+        }
         try {
           const oldPath = path.join(backupDir, oldFile);
           fs.unlinkSync(oldPath);
@@ -366,7 +392,8 @@ export async function autoBackupIfEnabled(): Promise<string | null> {
     }
 
     return backupPath;
-  } catch {
+  } catch (error) {
+    console.error('Automatic backup failed', error);
     return null;
   }
 }
@@ -412,18 +439,15 @@ function normalizePathKey(p: string): string {
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
-async function backupUploadAssetsAlongsideDb(backupDbPath: string): Promise<void> {
+async function backupUploadAssetsAlongsideDb(backupDbPath: string, db: PrismaClient, scoped: boolean, safety: boolean): Promise<void> {
   const assetsRoot = getBackupAssetsDir(backupDbPath);
-  if (fs.existsSync(assetsRoot)) {
-    fs.rmSync(assetsRoot, { recursive: true, force: true });
-  }
+  if (fs.existsSync(assetsRoot)) throw new Error('Backup files already exist. Please retry.');
   fs.mkdirSync(assetsRoot, { recursive: true });
 
   const uploadsRoot = path.resolve(getUploadsPath());
   const uploadsBackupDir = path.join(assetsRoot, 'uploads');
-  copyDirRecursiveSync(uploadsRoot, uploadsBackupDir);
-
-  const db = getPrismaClient();
+  if (!scoped) copyDirRecursiveSync(uploadsRoot, uploadsBackupDir);
+  const missing: string[] = [];
   const [students, teachers, admissions, documents, schools, schoolSettings] = await Promise.all([
     db.student.findMany({ select: { photoPath: true } }),
     db.teacher.findMany({ select: { photoPath: true } }),
@@ -460,13 +484,22 @@ async function backupUploadAssetsAlongsideDb(backupDbPath: string): Promise<void
   for (const orig of referenced) {
     try {
       const resolved = path.resolve(orig);
-      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) continue;
+      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+        if (!safety) throw new Error('Missing attachment');
+        missing.push(orig);
+        continue;
+      }
       const inUploads = process.platform === 'win32'
         ? resolved.toLowerCase().startsWith(uploadsPrefix.toLowerCase())
         : resolved.startsWith(uploadsPrefix);
 
       if (inUploads) {
         const rel = path.relative(uploadsRoot, resolved).replace(/\\/g, '/');
+        if (scoped) {
+          const dest = path.join(uploadsBackupDir, rel);
+          fs.mkdirSync(path.dirname(dest), { recursive: true });
+          fs.copyFileSync(resolved, dest);
+        }
         manifest.push({ originalPath: orig, relativePath: rel });
       } else {
         fs.mkdirSync(externalDir, { recursive: true });
@@ -476,64 +509,61 @@ async function backupUploadAssetsAlongsideDb(backupDbPath: string): Promise<void
         fs.copyFileSync(resolved, path.join(externalDir, targetName));
         manifest.push({ originalPath: orig, relativePath: `restored/${targetName}`, external: true });
       }
-    } catch { /* ignore unreadable ref */ }
+    } catch { throw new Error('Missing or unreadable attachment. Check ' + orig); }
   }
 
+  if (missing.length) fs.writeFileSync(path.join(assetsRoot, '_missing.json'), JSON.stringify(missing));
   fs.writeFileSync(path.join(assetsRoot, '_manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
 }
 
-async function restoreUploadAssetsFromDbBackup(backupDbPath: string): Promise<void> {
-  const uploadsRoot = path.resolve(getUploadsPath());
-  const uploadsPrefix = uploadsRoot + path.sep;
-  fs.mkdirSync(uploadsRoot, { recursive: true });
+// Never overwrite a file still used by the current database during restore.
+export function restoreAttachment(relativePath: string, data: Buffer, createdFiles: string[]): string {
+  const root = fs.realpathSync(getUploadsPath());
+  const parts = relativePath.split(/[\\/]/);
+  if (parts.some(p => !p || p === '.' || p === '..' || /[:\0]/.test(p))) {
+    throw new Error('Invalid backup attachment path.');
+  }
+  let dest = path.join(root, ...parts);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  if (!isPathUnderRoot(fs.realpathSync(path.dirname(dest)), root)) throw new Error('Invalid upload folder.');
+  if (fs.existsSync(dest)) {
+    if (fs.lstatSync(dest).isFile() && fs.readFileSync(dest).equals(data)) return dest;
+    dest = path.join(path.dirname(dest), randomUUID() + path.extname(dest));
+  }
+  const fd = fs.openSync(dest, 'wx');
+  createdFiles.push(dest);
+  try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }
+  return dest;
+}
 
+export async function restoreUploadAssetsFromDbBackup(backupDbPath: string, db: ReturnType<typeof getPrismaClient>, createdFiles: string[]): Promise<void> {
   const assetsRoot = resolveExistingBackupAssetsDir(backupDbPath);
+  const schoolSnapshot = await db.systemConfig.findUnique({ where: { key: 'backup_school_id' } });
+  if (schoolSnapshot && (!assetsRoot || !fs.existsSync(path.join(assetsRoot, '_manifest.json')))) {
+    throw new Error('Missing school backup files. Copy the matching .assets folder alongside the database.');
+  }
   const pathMap = new Map<string, string>();
 
-  if (assetsRoot && fs.existsSync(assetsRoot)) {
-    const uploadsBackupDir = path.join(assetsRoot, 'uploads');
-    if (fs.existsSync(uploadsBackupDir)) {
-      copyDirRecursiveSync(uploadsBackupDir, uploadsRoot);
+  if (assetsRoot) {
+    const folder = path.join(assetsRoot, 'uploads');
+    const restored = new Map<string, string>();
+    for (const file of collectFilesRecursive(folder)) {
+      const relative = path.relative(folder, file);
+      restored.set(normalizePathKey(file), restoreAttachment(relative, fs.readFileSync(file), createdFiles));
     }
-
-    const externalDir = path.join(assetsRoot, 'external');
     const manifestPath = path.join(assetsRoot, '_manifest.json');
     if (fs.existsSync(manifestPath)) {
-      try {
-        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Array<{
-          originalPath: string;
-          relativePath: string;
-          external?: boolean;
-        }>;
-        for (const item of manifest) {
-          const safeRel = (item.relativePath || '').replace(/\0/g, '').replace(/^[/\\]+/, '');
-          if (!safeRel) continue;
-          const destPath = path.resolve(uploadsRoot, safeRel);
-          const inside = process.platform === 'win32'
-            ? destPath.toLowerCase().startsWith(uploadsPrefix.toLowerCase())
-            : destPath.startsWith(uploadsPrefix);
-          if (!inside) continue;
-
-          if (item.external) {
-            const extFile = path.join(externalDir, path.basename(safeRel));
-            if (fs.existsSync(extFile)) {
-              fs.mkdirSync(path.dirname(destPath), { recursive: true });
-              fs.copyFileSync(extFile, destPath);
-            }
-          }
-          if (item.originalPath && fs.existsSync(destPath)) {
-            pathMap.set(normalizePathKey(item.originalPath), destPath);
-          }
-        }
-      } catch { /* ignore malformed manifest */ }
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Array<{
+        originalPath: string; relativePath: string; external?: boolean;
+      }>;
+      for (const item of manifest) {
+        const dest = item.external
+          ? restoreAttachment(item.relativePath, fs.readFileSync(path.join(assetsRoot, 'external', path.basename(item.relativePath))), createdFiles)
+          : restored.get(normalizePathKey(path.join(folder, item.relativePath)));
+        if (!dest) throw new Error('Missing backup attachment ' + item.relativePath);
+        pathMap.set(normalizePathKey(item.originalPath), dest);
+      }
     }
-  }
-
-  // Repair any restored DB path whose old absolute path is missing on disk if a restored copy exists in uploads/
-  const existingUploads = collectFilesRecursive(uploadsRoot);
-  const byBasename = new Map<string, string>();
-  for (const f of existingUploads) {
-    byBasename.set(path.basename(f).toLowerCase(), f);
   }
 
   const resolveReplacement = (val: string | null | undefined): string | null => {
@@ -542,12 +572,10 @@ async function restoreUploadAssetsFromDbBackup(backupDbPath: string): Promise<vo
     if (mapped && fs.existsSync(mapped)) {
       return mapped === val ? null : mapped;
     }
-    if (fs.existsSync(val)) return null;
-    const found = byBasename.get(path.basename(val).toLowerCase());
-    return found || null;
+    if (!schoolSnapshot && fs.existsSync(val)) return null;
+    throw new Error('Missing attachment ' + path.basename(val) + '. Copy the matching .assets folder alongside the database.');
   };
 
-  const db = getPrismaClient();
   const [students, teachers, admissions, documents, schools, schoolSettings] = await Promise.all([
     db.student.findMany({ select: { id: true, photoPath: true } }),
     db.teacher.findMany({ select: { id: true, photoPath: true } }),
@@ -587,49 +615,93 @@ async function restoreUploadAssetsFromDbBackup(backupDbPath: string): Promise<vo
   }
 }
 
+async function withSnapshot<T>(file: string, schoolId: string | undefined, read: (db: PrismaClient) => Promise<T>) {
+  if (schoolId) await createSchoolSnapshot(file, schoolId);
+  else await snapshotDatabase(file);
+  const db = new PrismaClient({ datasources: { db: { url: 'file:' + file.replace(/\\/g, '/') } } });
+  try {
+    return await read(db);
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+export async function saveSqliteBackup(backupPath: string, schoolId?: string, safety = false) {
+  if (isPathUnderRoot(backupPath, getUploadsPath())) throw new Error('Choose a backup folder outside uploads.');
+  const temp = backupPath + '.' + randomUUID() + '.tmp';
+  const assets = getBackupAssetsDir(backupPath);
+  if (fs.existsSync(backupPath) || fs.existsSync(assets)) throw new Error('Backup already exists.');
+  let assetsMoved = false;
+  try {
+    await withSnapshot(temp, schoolId, db => backupUploadAssetsAlongsideDb(temp, db, !!schoolId, safety));
+    fs.renameSync(getBackupAssetsDir(temp), assets);
+    assetsMoved = true;
+    fs.renameSync(temp, backupPath);
+  } catch (err) {
+    if (assetsMoved) {
+      fs.rmSync(assets, { recursive: true, force: true });
+    }
+    throw err;
+  } finally {
+    fs.rmSync(temp, { force: true });
+    fs.rmSync(getBackupAssetsDir(temp), { recursive: true, force: true });
+  }
+}
+
 function formatBackupTimestamp(): string {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
   const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   const time = `${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
-  return `${date}_${time}`;
+  return `${date}_${time}-${randomUUID().slice(0, 8)}`;
 }
 
 export async function createBackup(
   customPath?: string,
-  prefix: string = 'school-backup'
+  prefix: string = 'school-backup',
+  schoolId?: string
 ): Promise<string> {
-  await checkpointDatabaseWal();
-  const dbPath = getDatabasePath();
-  const backupDir = customPath || await getBackupsPath();
+  const backupDir = customPath || await getBackupsPath(schoolId);
   const backupName = `${prefix}-${formatBackupTimestamp()}.db`;
   const backupPath = path.join(backupDir, backupName);
 
   if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
-  fs.copyFileSync(dbPath, backupPath);
-  await backupUploadAssetsAlongsideDb(backupPath).catch(() => {});
+  await saveSqliteBackup(backupPath, schoolId, prefix === 'pre-restore-safety');
 
-  await createAuditLog(null, 'BACKUP', 'Database', undefined, `Backup created: ${backupName}`);
+  if (prefix !== 'pre-restore-safety') {
+    await createAuditLog(null, 'BACKUP', 'Database', undefined, `Backup created: ${backupName}`, schoolId);
+  }
   return backupPath;
 }
 
 export async function createJsonBackup(
   customPath?: string,
-  prefix: string = 'school-backup'
+  prefix: string = 'school-backup',
+  schoolId?: string
 ): Promise<string> {
-  const backupDir = customPath || await getBackupsPath();
+  const backupDir = customPath || await getBackupsPath(schoolId);
   const backupName = `${prefix}-${formatBackupTimestamp()}.json`;
   const backupPath = path.join(backupDir, backupName);
 
   if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+  if (isPathUnderRoot(backupPath, getUploadsPath())) throw new Error('Choose a backup folder outside uploads.');
   const { exportFullJsonSnapshot } = await import('./localDataSync.service');
-  await exportFullJsonSnapshot(backupPath);
+  if (schoolId) {
+    const temp = backupPath + '.' + randomUUID() + '.tmp';
+    try {
+      await withSnapshot(temp, schoolId, db => exportFullJsonSnapshot(backupPath, db, true));
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
+  } else {
+    await exportFullJsonSnapshot(backupPath);
+  }
 
-  await createAuditLog(null, 'BACKUP_JSON', 'Database', undefined, `JSON backup created: ${backupName}`);
+  await createAuditLog(null, 'BACKUP_JSON', 'Database', undefined, `Saved JSON backup ${backupName}`, schoolId);
   return backupPath;
 }
 
-export async function restoreBackup(backupPath: string): Promise<void> {
+export async function restoreBackup(backupPath: string, schoolId?: string): Promise<void> {
   let targetBackupPath = backupPath;
   if (targetBackupPath.toLowerCase().endsWith('.db.files') && fs.existsSync(targetBackupPath) && fs.statSync(targetBackupPath).isDirectory()) {
     const candidateDb = targetBackupPath.slice(0, -'.files'.length);
@@ -639,24 +711,23 @@ export async function restoreBackup(backupPath: string): Promise<void> {
   }
 
   const isJsonBackup = targetBackupPath.toLowerCase().endsWith('.json');
-  const { validateJsonBackupFile, restoreFullJsonSnapshot, syncLocalDataFoldersNow } =
+  const { validateJsonBackupFile, restoreFullJsonSnapshot, syncLocalDataFoldersNow, flushPendingLocalDataSync } =
     await import('./localDataSync.service');
 
-  if (isJsonBackup) {
-    validateJsonBackupFile(targetBackupPath);
-  } else {
+  const payload = isJsonBackup ? validateJsonBackupFile(targetBackupPath) : null;
+  if (!payload) {
     validateSqliteBackupFile(targetBackupPath);
   }
 
+  await flushPendingLocalDataSync();
   // Use distinct timestamped prefix so safety backup never overwrites the target backup file
-  const safetyBackup = await createBackup(undefined, 'pre-restore-safety');
+  const safetyBackup = await createBackup(undefined, 'pre-restore-safety', schoolId);
   console.log('Safety backup created:', safetyBackup);
 
-  if (isJsonBackup) {
-    await restoreFullJsonSnapshot(targetBackupPath);
+  if (payload) {
+    await replaceDatabaseFromBackup(safetyBackup, (db, files) => restoreFullJsonSnapshot(payload, db, files), schoolId);
   } else {
-    await replaceDatabaseFromBackup(targetBackupPath);
-    await restoreUploadAssetsFromDbBackup(targetBackupPath).catch(() => {});
+    await replaceDatabaseFromBackup(targetBackupPath, (db, files) => restoreUploadAssetsFromDbBackup(targetBackupPath, db, files), schoolId);
   }
 
   try {
@@ -671,17 +742,17 @@ export async function restoreBackup(backupPath: string): Promise<void> {
       'BACKUP_RESTORE',
       'Database',
       undefined,
-      `Database restored from ${isJsonBackup ? 'JSON' : 'SQLite'} backup: ${path.basename(targetBackupPath)}`
+      `Database restored from ${isJsonBackup ? 'JSON' : 'SQLite'} backup: ${path.basename(targetBackupPath)}`, schoolId
     );
   } catch {
     // Non-fatal if restored DB audit log table differs
   }
 }
 
-export async function selectBackupFile(): Promise<string | null> {
+export async function selectBackupFile(schoolId?: string): Promise<string | null> {
   let defaultPath: string | undefined;
   try {
-    defaultPath = await getBackupsPath();
+    defaultPath = await getBackupsPath(schoolId);
   } catch { /* ignore */ }
   const result = await dialog.showOpenDialog({
     title: 'Select Backup File',

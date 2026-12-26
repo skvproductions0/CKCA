@@ -233,6 +233,7 @@ export interface SystemSettingsData {
   dailyBackupTime: string;
   backupRetentionDays: number;
   lastDailyBackupAt: string | null;
+  dailyBackupError?: string | null;
 }
 
 export interface GlobalAuditRecord {
@@ -263,7 +264,9 @@ declare global {
     api: {
       invoke: (channel: string, ...args: unknown[]) => Promise<ApiResponse>;
       auth: {
-        login: (username: string, password: string, schoolCode?: string) => Promise<ApiResponse<{ user: User; token: string; expiresAt: string; school?: any }>>;
+        needsSetup: () => Promise<ApiResponse<boolean>>;
+        setup: (admin: string, creator: string) => Promise<ApiResponse<boolean>>;
+        login: (username: string, password: string, schoolCode?: string, replacement?: string) => Promise<ApiResponse<{ user: User; token: string; expiresAt: string; school?: any }>>;
         logout: () => Promise<ApiResponse>;
         validate: (token: string) => Promise<ApiResponse<User>>;
         createUser: (data: unknown) => Promise<ApiResponse>;
@@ -465,6 +468,7 @@ declare global {
           isCustom: boolean;
         }>>;
         getStorageInfo: () => Promise<ApiResponse<{
+          schoolOnly: boolean;
           databasePath: string;
           uploadsPath: string;
           backupsPath: string;
@@ -572,6 +576,181 @@ declare global {
             type: string;
             createdAt: string;
           }>;
+        }>>;
+      };
+      security: {
+        status: () => Promise<ApiResponse<{ locked: boolean; lockSettings: { enabled: boolean; timeoutMinutes: number } }>>;
+        lock: () => Promise<ApiResponse<{ locked: boolean }>>;
+        unlock: (password: string) => Promise<ApiResponse<{ locked: boolean }>>;
+        getLockSettings: () => Promise<ApiResponse<{ enabled: boolean; timeoutMinutes: number }>>;
+        updateLockSettings: (data: { enabled?: boolean; timeoutMinutes?: number }) => Promise<ApiResponse<{ enabled: boolean; timeoutMinutes: number }>>;
+        createEncryptedBackup: (password: string, customDir?: string) => Promise<ApiResponse<{
+          backupPath: string;
+          filename: string;
+          sizeBytes: number;
+          sizeFormatted: string;
+          sha256: string;
+        }>>;
+        selectEncryptedBackup: () => Promise<ApiResponse<string | null>>;
+        inspectEncryptedBackup: (filePath: string) => Promise<ApiResponse<{
+          scope: 'school' | 'system';
+          schoolCode: string | null;
+          createdAt: string;
+          plainSizeBytes: number;
+        }>>;
+        restoreEncryptedBackup: (filePath: string, password: string, creatorPassword?: string) => Promise<ApiResponse<{
+          safetyBackupPath: string;
+          restoredFrom: string;
+        }>>;
+        listDrives: () => Promise<ApiResponse<Array<{
+          driveLetter: string;
+          mountPath: string;
+          label: string;
+          freeBytes: number;
+          totalBytes: number;
+          freeFormatted: string;
+          totalFormatted: string;
+        }>>>;
+        selectPendriveFolder: () => Promise<ApiResponse<string | null>>;
+        backupToPendrive: (params: { targetRoot: string; encrypted: boolean; password?: string }) => Promise<ApiResponse<{
+          backupPath: string;
+          filename: string;
+          sizeBytes: number;
+          sizeFormatted: string;
+          sha256: string;
+          verified: boolean;
+          encrypted: boolean;
+        }>>;
+        getDbEncryptionStatus: () => Promise<ApiResponse<{
+          enabled: boolean;
+          vaultExists: boolean;
+          dpapiAvailable: boolean;
+          dpapiProtected: boolean;
+          lastSealedAt: string | null;
+          createdAt: string | null;
+          note: string;
+        }>>;
+        enableDbEncryption: () => Promise<ApiResponse<{
+          recoveryKey: string;
+          dpapiProtected: boolean;
+          vaultPath: string;
+        }>>;
+        disableDbEncryption: (passwordOrKey: string, isRecoveryKey?: boolean) => Promise<ApiResponse<boolean>>;
+        sealDatabaseNow: () => Promise<ApiResponse<{
+          sealed: boolean;
+          status: {
+            enabled: boolean;
+            vaultExists: boolean;
+            dpapiAvailable: boolean;
+            dpapiProtected: boolean;
+            lastSealedAt: string | null;
+            createdAt: string | null;
+            note: string;
+          };
+        }>>;
+        getRecoveryCodesStatus: () => Promise<ApiResponse<{
+          configured: boolean;
+          total: number;
+          remaining: number;
+          generatedAt: string | null;
+        }>>;
+        generateRecoveryCodes: (password: string) => Promise<ApiResponse<{
+          codes: string[];
+          generatedAt: string;
+        }>>;
+        resetWithRecoveryCode: (params: {
+          isCreator: boolean;
+          username: string;
+          schoolCode?: string;
+          recoveryCode: string;
+          newPassword: string;
+        }) => Promise<ApiResponse<{ remainingCodes: number }>>;
+      };
+      license: {
+        status: () => Promise<ApiResponse<{
+          status: 'ACTIVE' | 'UNLICENSED' | 'INVALID' | 'WRONG_MACHINE';
+          machineId: string;
+          hasTrustedPublicKey: boolean;
+          trustedPublicKey: string | null;
+          license: {
+            version: 1;
+            licenseId: string;
+            type: 'LIFETIME';
+            schoolName: string;
+            schoolCode: string;
+            plan: string;
+            maxStudents: number;
+            maxStaff: number;
+            machineId: string;
+            issuedAt: string;
+          } | null;
+          activatedAt: string | null;
+          error: string | null;
+        }>>;
+        setPublicKey: (publicKeyPem: string) => Promise<ApiResponse<any>>;
+        generateKeyPair: () => Promise<ApiResponse<{ publicKeyPem: string; privateKeyPem: string }>>;
+        issueKey: (privateKeyPem: string, params: {
+          schoolName: string;
+          schoolCode: string;
+          machineId: string;
+          plan?: 'BASIC' | 'STANDARD' | 'PREMIUM' | 'LIFETIME';
+          maxStudents?: number;
+          maxStaff?: number;
+        }) => Promise<ApiResponse<{ licenseKey: string; payload: any }>>;
+        reissueFromReceipt: (privateKeyPem: string, receipt: string, newMachineId: string) => Promise<ApiResponse<{ licenseKey: string; payload: any; transfer: any }>>;
+        activate: (licenseKey: string) => Promise<ApiResponse<any>>;
+        deactivateForTransfer: () => Promise<ApiResponse<{ transferReceipt: string; payload: any }>>;
+      };
+      lan: {
+        status: () => Promise<ApiResponse<{
+          running: boolean;
+          port: number | null;
+          urls: string[];
+          activeClients: number;
+          startedAt: string | null;
+          firewallNote: string;
+        }>>;
+        start: (port?: number) => Promise<ApiResponse<{
+          running: boolean;
+          port: number | null;
+          urls: string[];
+          activeClients: number;
+          startedAt: string | null;
+          firewallNote: string;
+        }>>;
+        stop: () => Promise<ApiResponse<{
+          running: boolean;
+          port: number | null;
+          urls: string[];
+          activeClients: number;
+          startedAt: string | null;
+          firewallNote: string;
+        }>>;
+      };
+      imports: {
+        saveTemplate: (kind: 'students' | 'teachers') => Promise<ApiResponse<string | null>>;
+        preview: (kind: 'students' | 'teachers', buffer: ArrayBuffer | Uint8Array) => Promise<ApiResponse<{
+          kind: 'students' | 'teachers';
+          totalRows: number;
+          validCount: number;
+          duplicateCount: number;
+          errorCount: number;
+          rows: Array<{
+            rowNumber: number;
+            status: 'VALID' | 'DUPLICATE' | 'ERROR';
+            data: Record<string, string>;
+            issues: string[];
+          }>;
+        }>>;
+        commit: (
+          kind: 'students' | 'teachers',
+          buffer: ArrayBuffer | Uint8Array,
+          options?: { academicYearId?: string; createMissingClasses?: boolean }
+        ) => Promise<ApiResponse<{
+          importedCount: number;
+          skippedCount: number;
+          createdClasses: string[];
+          createdSections: string[];
         }>>;
       };
     };

@@ -86,9 +86,12 @@ test.describe('CKCA 5 New Features E2E Verification', () => {
       await page.getByRole('button', { name: 'Save Expense' }).click();
       await expect(page.getByText('Lab Equipment Purchase')).toBeVisible();
 
-      // 5. Promotions -> Preview & Execute Bulk Promotion
+      // 5. Promotions -> Select Class 8 (seeded students), Preview & Execute Bulk Promotion
       await page.getByRole('link', { name: 'Promotions' }).click();
       await expect(page.getByRole('heading', { name: /Student Promotions & Rollover/i })).toBeVisible();
+      const promoFromClass = page.locator('select').filter({ hasText: 'Select source class' }).first();
+      const promoClass8Val = await promoFromClass.locator('option', { hasText: /Class 8/i }).first().getAttribute('value');
+      if (promoClass8Val) await promoFromClass.selectOption(promoClass8Val);
       await expect(page.getByRole('button', { name: /Execute Promotion/i })).toBeVisible();
       await page.getByRole('button', { name: /Execute Promotion/i }).click();
       await expect(page.getByText(/Promotion completed/i)).toBeVisible();

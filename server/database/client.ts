@@ -1,8 +1,7 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import path from "path";
 import { app } from "electron";
 import fs from "fs";
-import bcrypt from "bcryptjs";
 
 let prisma: PrismaClient | null = null;
 
@@ -10,6 +9,11 @@ export function isDevelopment(): boolean {
   if (process.env.NODE_ENV === "development") return true;
   if (!app || typeof app.isPackaged === "undefined") return true;
   return !app.isPackaged;
+}
+
+export function getTemplatePath() {
+  const compiled = path.join(__dirname, 'template.db');
+  return fs.existsSync(compiled) ? compiled : path.resolve(__dirname, '../../dist-electron/server/database/template.db');
 }
 
 export function getDatabasePath(): string {
@@ -30,10 +34,17 @@ export function getDatabasePath(): string {
     const rootPrisma = path.join(process.cwd(), "prisma", "dev.db");
     if (fs.existsSync(rootPrisma)) return rootPrisma;
 
-    const dirPrisma = path.resolve(__dirname, "..", "..", "prisma", "dev.db");
+    const dirPrisma = path.resolve(__dirname, "..", "..", "..", "prisma", "dev.db");
     if (fs.existsSync(dirPrisma)) return dirPrisma;
 
-    return ckcaPrisma;
+    const fresh = fs.existsSync(path.dirname(rootPrisma)) ? rootPrisma : ckcaPrisma;
+    const templatePath = getTemplatePath();
+    if (!fs.existsSync(templatePath)) {
+      throw new Error("Database template missing. Run npm run compile:electron or npm run build first.");
+    }
+    fs.mkdirSync(path.dirname(fresh), { recursive: true });
+    fs.copyFileSync(templatePath, fresh, fs.constants.COPYFILE_EXCL);
+    return fresh;
   }
 
   // Use userData (%APPDATA%/School Management System/database) so standard Windows users always have write access
@@ -50,21 +61,23 @@ export function getDatabasePath(): string {
       process.platform === "win32" && process.env.ProgramData
         ? path.join(process.env.ProgramData, "SchoolManagement", "school.db")
         : "";
-    const candidates = [
-      legacyProgramDataDb,
-      process.resourcesPath ? path.join(process.resourcesPath, "prisma", "dev.db") : "",
-      path.resolve(__dirname, "..", "..", "prisma", "dev.db"),
-      path.resolve(__dirname, "..", "..", "..", "prisma", "dev.db"),
-    ].filter(Boolean);
-
-    for (const candidate of candidates) {
-      if (fs.existsSync(candidate)) {
-        try {
-          fs.copyFileSync(candidate, prodDb);
-          break;
-        } catch {}
+    // Never bundle or copy the development DB into a new installation.
+    // Only migrate a legacy ProgramData DB when it is a non-empty valid SQLite file
+    // that contains the expected schema (guards against 0-byte or partial leftover files).
+    let useLegacy = false;
+    if (legacyProgramDataDb && fs.existsSync(legacyProgramDataDb)) {
+      try {
+        validateSqliteBackupFile(legacyProgramDataDb);
+        useLegacy = fs.statSync(legacyProgramDataDb).size >= 4096;
+      } catch {
+        useLegacy = false;
       }
     }
+    const source = useLegacy ? legacyProgramDataDb : getTemplatePath();
+    if (!fs.existsSync(source)) {
+      throw new Error("Database template missing. Rebuild the application before launching.");
+    }
+    fs.copyFileSync(source, prodDb, fs.constants.COPYFILE_EXCL);
   }
   return prodDb;
 }
@@ -184,54 +197,6 @@ export async function initializeDatabase(): Promise<void> {
     data: { schoolId: defaultSchool.id },
   });
 
-  // Ensure default Admin account exists on fresh DB
-  const adminExists = await db.user.findFirst({
-    where: {
-      OR: [
-        { schoolId: defaultSchool.id },
-        { username: "admin" },
-        { email: "admin@school.edu" },
-      ],
-      deletedAt: null,
-    },
-  });
-  if (!adminExists) {
-    const adminPasswordHash = await bcrypt.hash("admin123", 12);
-    await db.user.create({
-      data: {
-        schoolId: defaultSchool.id,
-        username: "admin",
-        email: "admin@school.edu",
-        passwordHash: adminPasswordHash,
-        fullName: "Super Admin",
-        role: "SUPER_ADMIN",
-        isActive: true,
-      },
-    });
-  }
-
-  // Ensure default Creator account exists in the dedicated CreatorAccount table (never in User)
-  const creatorExists = await db.creatorAccount.findFirst({
-    where: {
-      OR: [
-        { username: "creator" },
-        { email: "creator@ckcareeracademy.com" },
-      ],
-      deletedAt: null,
-    },
-  });
-  if (!creatorExists) {
-    const creatorPasswordHash = await bcrypt.hash("Creator@2026!", 12);
-    await db.creatorAccount.create({
-      data: {
-        username: "creator",
-        email: "creator@ckcareeracademy.com",
-        passwordHash: creatorPasswordHash,
-        fullName: "System Creator & Owner",
-        isActive: true,
-      },
-    });
-  }
 }
 
 const CREATOR_AUDIT_ACTIONS = [
@@ -264,8 +229,7 @@ const CREATOR_AUDIT_ACTIONS = [
  * Ensures CreatorAccount, CreatorSession, and CreatorAuditLog tables exist in SQLite
  * even when opening an older packaged production DB or restored .db backup.
  */
-export async function ensureCreatorSeparationTables(): Promise<void> {
-  const db = getPrismaClient();
+export async function ensureCreatorSeparationTables(db = getPrismaClient()): Promise<void> {
 
   await db.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS "CreatorAccount" (
@@ -326,8 +290,7 @@ export async function ensureCreatorSeparationTables(): Promise<void> {
  * Idempotently moves any legacy Creator accounts, sessions, and Creator audit logs
  * out of the school User/Session/AuditLog tables into CreatorAccount/CreatorSession/CreatorAuditLog.
  */
-export async function migrateLegacyCreatorData(): Promise<void> {
-  const db = getPrismaClient();
+export async function migrateLegacyCreatorData(db = getPrismaClient()): Promise<void> {
 
   const legacyCreators = await db.user.findMany({
     where: { role: "CREATOR" },
@@ -480,17 +443,11 @@ export async function migrateLegacyCreatorData(): Promise<void> {
   }
 }
 
-/**
- * Flushes SQLite WAL changes into the main database file so file-copy backups are complete.
- */
-export async function checkpointDatabaseWal(): Promise<void> {
-  try {
-    const db = getPrismaClient();
-    await db.$executeRawUnsafe("PRAGMA wal_checkpoint(TRUNCATE);");
-  } catch {
-    // Non-fatal if DB is not in WAL mode or not yet connected
-  }
+// VACUUM INTO takes a consistent snapshot, including committed WAL pages.
+export async function snapshotDatabase(destination: string): Promise<void> {
+  await getPrismaClient().$executeRaw`VACUUM INTO ${path.resolve(destination).replace(/\\/g, '/')}`;
 }
+
 
 /**
  * Validates a SQLite backup file header without touching the live database.
@@ -515,38 +472,161 @@ export function validateSqliteBackupFile(backupPath: string): void {
   }
 }
 
-/**
- * Safely replaces the active SQLite database file from a backup:
- * disconnects Prisma, clears stale WAL/SHM/journal sidecars, copies the backup, and reconnects.
- */
-export async function replaceDatabaseFromBackup(backupPath: string): Promise<void> {
-  validateSqliteBackupFile(backupPath);
+// Use a dedicated connection so ATTACH lasts only for this restore. Import
+// through SQLite's journal rather than renaming a file open in Electron.
+type Scope = { schoolId: string; exporting: boolean };
 
-  const dbPath = getDatabasePath();
-  if (path.resolve(backupPath) === path.resolve(dbPath)) {
-    throw new Error("Cannot restore directly from the active live database file.");
+// Only identifiers from Prisma metadata enter SQL. Bind school IDs as values.
+function schoolFilter(model: typeof Prisma.dmmf.datamodel.models[number], source: 'main' | 'snapshot', exporting: boolean) {
+  switch (model.name) {
+    case 'School': return exporting ? 'id = ?' : null;
+    case 'SchoolFeature': return exporting ? 'schoolId = ?' : null;
+    case 'CreatorAuditLog':
+    case 'CreatorAccount':
+    case 'CreatorSession':
+    case 'Session': return null;
+    case 'SystemConfig': return "key IN ('school_doc_categories:' || ?1, 'school_doc_meta:' || ?1)";
+    case 'FeeStructureItem': return 'feeStructureId IN (SELECT id FROM ' + source + '.FeeStructure WHERE schoolId = ?)';
+    case 'FeeCategory': return exporting ? '(schoolId = ? OR schoolId IS NULL)' : 'schoolId = ?';
+    default:
+      if (!model.fields.some(f => f.name === 'schoolId')) throw new Error('Unknown school scope for ' + model.name);
+      return 'schoolId = ?';
+  }
+}
+
+export async function createSchoolSnapshot(destination: string, schoolId: string) {
+  fs.copyFileSync(getTemplatePath(), destination, fs.constants.COPYFILE_EXCL);
+  await installSnapshot(destination, getDatabasePath(), { schoolId, exporting: true });
+}
+
+async function installSnapshot(live: string, staged: string, scope?: Scope) {
+  const target = new PrismaClient({ datasources: { db: { url: 'file:' + live.replace(/\\/g, '/') } } });
+  try {
+    await target.$transaction(async tx => {
+      await tx.$executeRaw`ATTACH DATABASE ${staged.replace(/\\/g, '/')} AS snapshot`;
+      await tx.$executeRawUnsafe('PRAGMA defer_foreign_keys = ON');
+      // All identifiers come from the installed Prisma schema.
+      const models = Prisma.dmmf.datamodel.models;
+      const params = scope ? [scope.schoolId] : [];
+      if (scope && !scope.exporting) {
+        // The school row also holds licensing and feature controls. Keep the
+        // current installation's controls and restore only school-owned fields.
+        const fields = ['name', 'shortCode', 'address', 'city', 'state', 'pincode', 'phone',
+          'email', 'website', 'board', 'affiliationNumber', 'principalName', 'logoPath',
+          'faviconPath', 'signaturePath', 'stampPath', 'primaryColor', 'secondaryColor',
+          'reportHeader', 'reportFooter', 'updatedAt'].join(', ');
+        const count = await tx.$executeRawUnsafe(
+          'UPDATE main.School SET (' + fields + ') = (SELECT ' + fields +
+          ' FROM snapshot.School WHERE id = ?) WHERE id = ?', scope.schoolId, scope.schoolId
+        );
+        if (count !== 1) throw new Error('School not found.');
+        await tx.session.deleteMany({ where: { user: { schoolId: scope.schoolId } } });
+      }
+      if (!scope?.exporting) {
+        for (const model of [...models].reverse()) {
+          const filter = scope ? schoolFilter(model, 'main', false) : '';
+          if (filter === null) continue;
+          await tx.$executeRawUnsafe('DELETE FROM main."' + model.name + '"' + (filter ? ' WHERE ' + filter : ''), ...params);
+        }
+      }
+      for (const model of models) {
+        const filter = scope ? schoolFilter(model, 'snapshot', scope.exporting) : '';
+        if (filter === null) continue;
+        const columns = model.fields.filter(f => f.kind !== 'object').map(f => '"' + f.name + '"').join(', ');
+        await tx.$executeRawUnsafe(
+          `INSERT INTO main."${model.name}" (${columns}) SELECT ${columns} FROM snapshot."${model.name}"` +
+            (filter ? ' WHERE ' + filter : ''), ...params
+        );
+      }
+      if (scope?.exporting) {
+        if (!await tx.school.count()) throw new Error('School not found.');
+        await tx.systemConfig.create({ data: { key: 'backup_school_id', value: scope.schoolId } });
+      }
+      const broken = await tx.$queryRawUnsafe<unknown[]>('PRAGMA main.foreign_key_check');
+      if (broken.length) throw new Error('Backup contains broken record references.');
+    }, { maxWait: 10000, timeout: 120000 });
+  } finally {
+    await target.$disconnect();
+  }
+}
+
+// Validate and migrate a private copy before changing any current records.
+export async function replaceDatabaseFromBackup(
+  backupPath: string,
+  prepare?: (db: PrismaClient, createdFiles: string[]) => Promise<void>,
+  schoolId?: string
+): Promise<void> {
+  validateSqliteBackupFile(backupPath);
+  const live = getDatabasePath();
+  if (path.relative(fs.realpathSync(live), fs.realpathSync(backupPath)) === '') {
+    throw new Error('Cannot restore directly from the active live database file.');
+  }
+  if (['-wal', '-journal'].some(suffix => fs.existsSync(backupPath + suffix) && fs.statSync(backupPath + suffix).size)) {
+    throw new Error('Select a standalone backup created by CKCA, not an open database.');
   }
 
-  await disconnectDatabase();
+  const dir = fs.mkdtempSync(path.join(path.dirname(live), 'ckca-restore-'));
+  const staged = path.join(dir, 'candidate.db');
+  const createdFiles: string[] = [];
+  let installed = false;
+  try {
+    fs.copyFileSync(backupPath, staged);
+    const db = new PrismaClient({ datasources: { db: { url: 'file:' + staged.replace(/\\/g, '/') } } });
+    try {
+      const check = await db.$queryRawUnsafe<Array<{ integrity_check: string }>>('PRAGMA integrity_check');
+      if (check.length !== 1 || check[0].integrity_check !== 'ok') throw new Error('Damaged SQLite backup.');
+      await ensureCreatorSeparationTables(db);
+      const columns = await db.$queryRawUnsafe<Array<{ tbl: string; col: string }>>(
+        "SELECT m.name AS tbl, p.name AS col FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table'"
+      );
+      const available = new Set(columns.map(c => c.tbl + '.' + c.col));
+      for (const model of Prisma.dmmf.datamodel.models) {
+        for (const field of model.fields) {
+          if (field.kind === 'object') continue;
+          const key = model.name + '.' + field.name;
+          if (!available.has(key)) throw new Error('Incompatible CKCA backup. Missing ' + key);
+        }
+      }
+      if (prepare) await prepare(db, createdFiles);
+      const scope = await db.systemConfig.findUnique({ where: { key: 'backup_school_id' } });
+      if (!schoolId && scope) throw new Error('Use the matching school’s Backup & Restore page for a school backup.');
+      if (schoolId) {
+        const current = await getPrismaClient().school.findUniqueOrThrow({ where: { id: schoolId } });
+        const source = await db.school.findUnique({ where: { id: schoolId } });
+        if (!source || source.code !== current.code || await db.school.count() !== 1 || (scope && scope.value !== schoolId)) {
+          throw new Error('Select a single-school backup matching this school. Full system backups require the Creator console.');
+        }
+        if (await db.user.count({ where: { role: 'CREATOR' } })) throw new Error('Legacy Creator accounts require a Creator restore.');
+        const settings = await getPrismaClient().schoolSetting.findFirst({ where: { schoolId } });
+        await db.schoolSetting.updateMany({ where: { schoolId }, data: { backupLocation: settings?.backupLocation ?? null } });
+      } else {
+        await migrateLegacyCreatorData(db);
+      }
 
-  for (const suffix of ["-wal", "-shm", "-journal"]) {
-    const sidecar = `${dbPath}${suffix}`;
-    if (fs.existsSync(sidecar)) {
-      try {
-        fs.unlinkSync(sidecar);
-      } catch {
-        // Ignore if already removed
+      // A restore must not revive login tokens or redirect folder sync to a
+      // different machine's directory, where the sync would clear files.
+      await db.session.deleteMany();
+      await db.creatorSession.deleteMany();
+      const where = { key: 'local_data_path' };
+      const local = await getPrismaClient().systemConfig.findUnique({ where });
+      if (local) await db.systemConfig.upsert({ where, create: local, update: { value: local.value } });
+      else await db.systemConfig.deleteMany({ where });
+      if (!await db.school.count()) throw new Error('The backup contains no schools.');
+      const broken = await db.$queryRawUnsafe<unknown[]>('PRAGMA foreign_key_check');
+      if (broken.length) throw new Error('Backup contains broken record references.');
+    } finally {
+      await db.$disconnect();
+    }
+
+    await installSnapshot(live, staged, schoolId ? { schoolId, exporting: false } : undefined);
+    installed = true;
+  } finally {
+    if (!installed) {
+      for (const file of createdFiles) {
+        try { fs.unlinkSync(file); } catch (err) { console.warn('Restore cleanup failed', err); }
       }
     }
+    try { fs.rmSync(dir, { recursive: true, force: true }); }
+    catch (err) { console.warn('Temporary restore folder cleanup failed', err); }
   }
-
-  const dbDir = path.dirname(dbPath);
-  if (!fs.existsSync(dbDir)) {
-    fs.mkdirSync(dbDir, { recursive: true });
-  }
-
-  fs.copyFileSync(backupPath, dbPath);
-  await getPrismaClient().$connect();
-  await ensureCreatorSeparationTables();
-  await migrateLegacyCreatorData();
 }

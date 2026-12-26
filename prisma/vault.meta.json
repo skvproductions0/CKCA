@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "algorithm": "aes-256-gcm",
+  "vaultPath": "C:\\Users\\shubh\\Desktop\\ck\\CKCA\\prisma\\dev.db.enc",
+  "createdAt": "2026-12-26T12:17:22.292Z",
+  "lastSealedAt": "2026-12-26T12:17:23.535Z",
+  "dpapiProtected": true,
+  "dpapiKeyBase64": "djEwZTIErHwE7ZgHe0jD6Kv33jfucon3OEppuPWQI6wG/dI6gkhfsBGUCMBlmjheuuX64rrvFaRBkmoE5nZ4ZhAIA7yOMWHOtQeK",
+  "recoveryKeyWrap": {
+    "salt": "YESJSJGMN3M5AFVR/tD0qAxF2WTsnmBIj/EMXBdwmXI=",
+    "iv": "6hUFZHwCTs/pvS47",
+    "tag": "zseMqIVBmmKMKrg/n5W3aQ==",
+    "ciphertext": "hW7pfC8CC27GUiAR1puYW2YSrBujo23YEq8q9d2jW9o=",
+    "N": 16384,
+    "r": 8,
+    "p": 1
+  }
+}

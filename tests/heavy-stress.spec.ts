@@ -183,7 +183,7 @@ test.describe('Heavy Data Stress & Performance Benchmark (500+ Students)', () =>
       await expect(page.getByText(/SQLite backup created/i)).toBeVisible();
       console.log(`Heavy DB SQLite backup completed in ${Date.now() - tBak}ms`);
 
-      const backups = fs.readdirSync(path.join(ctx.dataDir, 'backups')).filter((f) => f.endsWith('.db'));
+      const backups = fs.readdirSync(path.join(ctx.dataDir, 'backups', 'schools'), { recursive: true, encoding: 'utf8' }).filter((f) => path.basename(f).startsWith('school-backup-') && !f.includes('.assets') && f.endsWith('.db'));
       expect(backups.length).toBeGreaterThanOrEqual(1);
       expect(targetClassId).toBeTruthy();
       expect(pageErrors).toEqual([]);

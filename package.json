@@ -7,11 +7,14 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite",
-    "build": "prisma generate && tsc -p tsconfig.node.json && cross-env VITE_CJS_IGNORE_WARNING=true vite build && tsc -p tsconfig.electron.json",
+    "build": "prisma generate && tsc -p tsconfig.node.json && cross-env VITE_CJS_IGNORE_WARNING=true vite build && tsc -p tsconfig.electron.json && node scripts/prepare-template.cjs",
     "preview": "vite preview",
-    "compile:electron": "prisma generate && tsc -p tsconfig.electron.json",
+    "compile:electron": "prisma generate && tsc -p tsconfig.electron.json && node scripts/prepare-template.cjs",
     "electron:dev": "npm run compile:electron && concurrently -k \"cross-env VITE_CJS_IGNORE_WARNING=true vite --port 5173 --strictPort\" \"wait-on tcp:localhost:5173 && node electron/launch-dev.cjs\"",
-    "electron:build": "npm run build && electron-builder --win",
+    "electron:build": "npm run build && node scripts/package-windows.cjs",
+    "test:phase1": "node scripts/prepare-template.cjs && tsx --test tests/payment-backup.integration.ts tests/phase1.integration.ts",
+    "test:phase2": "node scripts/prepare-template.cjs && tsx --test tests/phase2.integration.ts",
+    "test:phase3": "node scripts/prepare-template.cjs && tsx --test tests/phase3.integration.ts",
     "test:e2e": "playwright test",
     "test:stress": "playwright test tests/heavy-stress.spec.ts",
     "db:generate": "prisma generate",
@@ -70,22 +73,29 @@
     },
     "files": [
       "dist/**/*",
-      "dist-electron/**/*",
+      "dist-electron/electron/**/*.js",
+      "dist-electron/server/**/*.js",
+      "dist-electron/shared/**/*.js",
+      "dist-electron/server/database/template.db",
       "node_modules/**/*",
       "node_modules/.prisma/**/*",
       "node_modules/@prisma/client/**/*",
-      "prisma/**/*"
+      "!node_modules/**/*.db",
+      "!node_modules/**/*.db-*",
+      "!node_modules/**/*.tmp*"
+    ],
+    "afterPack": "scripts/check-package.cjs",
+    "extraResources": [
+      {
+        "from": "node_modules/.prisma/client",
+        "to": "app/node_modules/.prisma/client",
+        "filter": ["default.js", "index.js", "package.json", "schema.prisma", "query_engine-windows.dll.node"]
+      }
     ],
     "asarUnpack": [
       "node_modules/.prisma/**",
       "node_modules/@prisma/client/**",
       "node_modules/@prisma/client/.prisma/**"
-    ],
-    "extraResources": [
-      {
-        "from": "prisma",
-        "to": "prisma"
-      }
     ],
     "win": {
       "target": [

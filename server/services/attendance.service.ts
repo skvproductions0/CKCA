@@ -37,6 +37,7 @@ export async function getAttendanceForClass(
     where: {
       sectionId,
       date: dayStart,
+      academicYearId,
       ...(schoolId ? { schoolId } : {}),
     },
   });
@@ -64,43 +65,43 @@ export async function saveAttendance(
   schoolId?: string
 ) {
   const db = getPrismaClient();
-  await assertSessionWritable(data.academicYearId);
-
-  if (schoolId) {
-    const section = await db.section.findUnique({ where: { id: data.sectionId } });
-    if (!section || (section.schoolId && section.schoolId !== schoolId)) {
-      throw new Error('Section not found.');
-    }
+  if (!data.academicYearId || !data.sectionId || !Array.isArray(data.records) || !data.records.length ||
+      data.records.some(r => !r.studentId || !['PRESENT', 'ABSENT', 'LEAVE'].includes(r.status))) {
+    throw new Error('Mark all students before saving attendance.');
   }
-
   const dayStart = startOfDay(data.date);
+  if (isNaN(dayStart.getTime())) throw new Error('Invalid attendance date.');
 
   try {
-    const results = await db.$transaction(
-      data.records.map(record =>
-        db.attendance.upsert({
-          where: {
-            studentId_date: {
-              studentId: record.studentId,
-              date: dayStart,
-            },
-          },
-          create: {
-            studentId: record.studentId,
-            sectionId: data.sectionId,
-            academicYearId: data.academicYearId,
-            date: dayStart,
-            status: record.status,
-            remarks: record.remarks,
-            ...(schoolId ? { schoolId } : {}),
-          },
-          update: {
-            status: record.status,
-            remarks: record.remarks,
-          },
+    const results = await db.$transaction(async tx => {
+      const { academicYearId, sectionId, records } = data;
+      await assertSessionWritable(academicYearId, tx);
+      const section = await tx.section.findFirst({ where: { id: sectionId, schoolId } });
+      const year = await tx.academicYear.findFirst({ where: { id: academicYearId, schoolId } });
+      if (!section || !year) throw new Error('Invalid section or school year.');
+      const roster = await tx.student.findMany({
+        where: { schoolId, sectionId, status: 'ACTIVE', deletedAt: null, OR: [{ academicYearId }, { academicYearId: null }] },
+        select: { id: true },
+      });
+      const ids = new Set(records.map(r => r.studentId));
+      if (ids.size !== records.length || ids.size !== roster.length || roster.some(s => !ids.has(s.id))) {
+        throw new Error('The class list has changed. Reload attendance and mark all students.');
+      }
+      const existing = await tx.attendance.findMany({
+        where: { date: dayStart, studentId: { in: [...ids] } },
+      });
+      if (existing.some(r => r.academicYearId !== academicYearId || r.sectionId !== sectionId ||
+          (schoolId && r.schoolId !== schoolId))) {
+        throw new Error('Attendance already exists for a different section or year on this date.');
+      }
+      return Promise.all(records.map(({ studentId, status, remarks }) =>
+        tx.attendance.upsert({
+          where: { studentId_date: { studentId, date: dayStart } },
+          create: { studentId, sectionId, academicYearId, schoolId, date: dayStart, status, remarks },
+          update: { status, remarks },
         })
-      )
-    );
+      ));
+    }, { timeout: 30000 });
 
     await createAuditLog(
       userId,
@@ -229,15 +230,17 @@ export async function getAttendanceReport(
       const reports = await Promise.all(
         students.map(async (student) => {
           const where = { studentId: student.id, ...baseFilter };
-          const [total, present] = await Promise.all([
+          const [total, present, leave] = await Promise.all([
             db.attendance.count({ where }),
             db.attendance.count({ where: { ...where, status: 'PRESENT' } }),
+            db.attendance.count({ where: { ...where, status: 'LEAVE' } }),
           ]);
           return {
             student,
             workingDays: total,
             present,
-            absent: total - present,
+            leave,
+            absent: total - present - leave,
             percentage: total > 0 ? Math.round((present / total) * 10000) / 100 : 0,
           };
         })

@@ -100,6 +100,7 @@ export default function SettingsPage() {
 
   // Local JSON Storage state
   const [storageInfo, setStorageInfo] = useState<{
+    schoolOnly: boolean;
     databasePath: string;
     uploadsPath: string;
     backupsPath: string;
@@ -854,7 +855,9 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          {storageInfo ? (
+          {storageInfo?.schoolOnly ? (
+            <p className="text-sm text-ink-muted">Shared storage is managed by the Creator. Use Backup &amp; Restore for this school’s files.</p>
+          ) : storageInfo ? (
             <div className="space-y-4">
               <div className="p-4 rounded-lg bg-surface-muted border border-subtle space-y-2">
                 <div className="flex items-center justify-between gap-2">

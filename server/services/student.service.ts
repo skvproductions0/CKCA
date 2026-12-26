@@ -309,35 +309,37 @@ export async function createStudent(data: Record<string, unknown>, userId: strin
         : Number(initialPayment?.paidAmount || 0);
 
       if (initialPayment?.collectFee && computedPaidRupees > 0) {
-        const studentFee = await db.studentFee.findUnique({
-          where: { studentId_academicYearId: { studentId: student.id, academicYearId: student.academicYearId } },
-        });
-        const totalDue = studentFee
-          ? studentFee.totalPaise + (studentFee.previousDuePaise || 0) - (studentFee.discountPaise || 0)
-          : 0;
-        const paymentDateVal = initialPayment.paymentDate ? new Date(initialPayment.paymentDate) : new Date();
-
-        const recordedPaise = await recordAdmissionFeePayments(db, {
-          schoolId: targetSchoolId,
-          studentId: student.id,
-          academicYearId: student.academicYearId,
-          year,
-          initialTotalDuePaise: totalDue,
-          paymentMethod: initialPayment.paymentMethod || 'CASH',
-          paymentDate: isNaN(paymentDateVal.getTime()) ? new Date() : paymentDateVal,
-          remarks: initialPayment.remarks || 'Admission fee payment',
-          collectedById: userId,
-          fallbackCategoryId: initialPayment.feeCategoryId,
-          fallbackPaidPaise: rupeesToPaise(computedPaidRupees),
-          items: initialPayment.items,
-        });
-
-        if (studentFee && recordedPaise > 0) {
-          await db.studentFee.update({
-            where: { id: studentFee.id },
-            data: { paidPaise: studentFee.paidPaise + recordedPaise },
+        const yearId = student.academicYearId;
+        await db.$transaction(async tx => {
+          const studentFee = await tx.studentFee.findUnique({
+            where: { studentId_academicYearId: { studentId: student.id, academicYearId: yearId } },
           });
-        }
+          if (!studentFee) throw new Error('Student fee record missing.');
+          const totalDue = studentFee.totalPaise + studentFee.previousDuePaise - studentFee.discountPaise;
+          const paymentDateVal = initialPayment.paymentDate ? new Date(initialPayment.paymentDate) : new Date();
+
+          const recordedPaise = await recordAdmissionFeePayments(tx, {
+            schoolId: targetSchoolId,
+            studentId: student.id,
+            academicYearId: yearId,
+            year,
+            initialTotalDuePaise: totalDue,
+            paymentMethod: initialPayment.paymentMethod || 'CASH',
+            paymentDate: isNaN(paymentDateVal.getTime()) ? new Date() : paymentDateVal,
+            remarks: initialPayment.remarks || 'Admission fee payment',
+            collectedById: userId,
+            fallbackCategoryId: initialPayment.feeCategoryId,
+            fallbackPaidPaise: rupeesToPaise(computedPaidRupees),
+            items: initialPayment.items,
+          });
+
+          if (recordedPaise > 0) {
+            await tx.studentFee.update({
+              where: { id: studentFee.id },
+              data: { paidPaise: { increment: recordedPaise } },
+            });
+          }
+        });
       }
     }
 

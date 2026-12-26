@@ -53,10 +53,27 @@ export function clearFailedAuthAttempts(key: string): void {
   failedAuthAttempts.delete(key);
 }
 
+// Reject former demo credentials for every new password, including resets.
+const retiredPasswords = ['admin123', 'Creator@2026!'];
+const retiredHashCache = new Map<string, boolean>();
+
+async function isRetiredPasswordHash(passwordHash: string): Promise<boolean> {
+  if (!passwordHash) return false;
+  const cached = retiredHashCache.get(passwordHash);
+  if (cached !== undefined) return cached;
+  const matches = (
+    await Promise.all(retiredPasswords.map((p) => verifyPassword(p, passwordHash)))
+  ).some(Boolean);
+  if (retiredHashCache.size > 200) retiredHashCache.clear();
+  retiredHashCache.set(passwordHash, matches);
+  return matches;
+}
+
 export function validatePasswordStrength(password: unknown, label: string = 'Password'): string {
   if (typeof password !== 'string' || password.length === 0 || password.trim().length === 0) {
     throw new Error(`${label} is required.`);
   }
+  if (retiredPasswords.includes(password)) throw new Error('Choose a password different from the old demo credentials.');
   if (password.length < 6) {
     throw new Error(`${label} must be at least 6 characters.`);
   }
@@ -78,11 +95,67 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return bcrypt.compare(password, hash);
 }
 
+export async function needsSetup(db: Pick<ReturnType<typeof getPrismaClient>, 'user' | 'creatorAccount' | 'school'> = getPrismaClient()) {
+  return (await db.user.count()) === 0 && (await db.creatorAccount.count()) === 0 &&
+    (await db.school.count()) === 1;
+}
+
+function validateInitialPassword(value: string) {
+  validatePasswordStrength(value);
+  if (value.trim().length < 10) throw new Error('Use at least 10 characters for the new password.');
+}
+
+export async function setupAccounts(admin: string, creator: string) {
+  const db = getPrismaClient();
+  if (!await needsSetup(db)) throw new Error('This installation is already configured.');
+  validateInitialPassword(admin);
+  validateInitialPassword(creator);
+  if (admin === creator) throw new Error('Choose different passwords for Admin and Creator.');
+  const [adminHash, creatorHash] = await Promise.all([hashPassword(admin), hashPassword(creator)]);
+  await db.$transaction(async tx => {
+    if (!await needsSetup(tx)) throw new Error('This installation is already configured.');
+    const school = await tx.school.findFirstOrThrow({ where: { deletedAt: null } });
+    await tx.user.create({ data: {
+      schoolId: school.id, username: 'admin', email: 'admin@school.edu', fullName: 'Super Admin',
+      role: 'SUPER_ADMIN', passwordHash: adminHash, isActive: true,
+    } });
+    await tx.creatorAccount.create({ data: {
+      username: 'creator', email: 'creator@ckcareeracademy.com', fullName: 'System Creator & Owner',
+      passwordHash: creatorHash, isActive: true,
+    } });
+  });
+  return true;
+}
+
+// Called only after verifying the current credentials. A valid session is
+// never issued until the required password change has completed.
+async function rotateInitialPassword(
+  account: { id: string; passwordHash: string; forcePasswordChange?: boolean },
+  current: string, replacement: string | undefined, creator: boolean
+) {
+  if (!account.forcePasswordChange && !retiredPasswords.includes(current)) return;
+  if (!replacement) throw new Error('PASSWORD_CHANGE_REQUIRED');
+  validateInitialPassword(replacement);
+  if (await verifyPassword(replacement, account.passwordHash)) throw new Error('Choose a different password.');
+  const passwordHash = await hashPassword(replacement);
+  const where = { id: account.id, passwordHash: account.passwordHash };
+  await getPrismaClient().$transaction(async tx => {
+    if (creator) {
+      await tx.creatorAccount.update({ where, data: { passwordHash } });
+      await tx.creatorSession.deleteMany({ where: { creatorId: account.id } });
+    } else {
+      await tx.user.update({ where, data: { passwordHash, forcePasswordChange: false } });
+      await tx.session.deleteMany({ where: { userId: account.id } });
+    }
+  });
+}
+
 export async function login(
   username: string,
   password: string,
   schoolCode?: string,
-  clientMetadata?: { device?: string; ipAddress?: string }
+  clientMetadata?: { device?: string; ipAddress?: string },
+  replacement?: string
 ) {
   const db = getPrismaClient();
   const normalizedUsername = typeof username === 'string' ? username.trim() : '';
@@ -111,6 +184,7 @@ export async function login(
       throw new Error('Invalid username or password.');
     }
     clearFailedAuthAttempts(rateKey);
+    await rotateInitialPassword(creatorAccount, password, replacement, true);
 
     const token = uuidv4();
     const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
@@ -241,6 +315,8 @@ export async function login(
     throw new Error('Invalid username or password.');
   }
   clearFailedAuthAttempts(rateKey);
+  await rotateInitialPassword(user, password, replacement, false);
+  user.forcePasswordChange = false;
 
   const token = uuidv4();
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
@@ -309,7 +385,8 @@ export async function validateSession(token: string) {
       await db.creatorSession.delete({ where: { token } });
       return null;
     }
-    if (!creatorSession.creator.isActive || creatorSession.creator.deletedAt) {
+    if (!creatorSession.creator.isActive || creatorSession.creator.deletedAt ||
+        await isRetiredPasswordHash(creatorSession.creator.passwordHash)) {
       return null;
     }
 
@@ -345,7 +422,8 @@ export async function validateSession(token: string) {
     return null;
   }
 
-  if (!session.user.isActive || session.user.isLocked || session.user.deletedAt) {
+  if (!session.user.isActive || session.user.isLocked || session.user.deletedAt || session.user.forcePasswordChange ||
+      await isRetiredPasswordHash(session.user.passwordHash)) {
     return null;
   }
 
@@ -418,6 +496,7 @@ export async function verifyActiveSessionToken(token: string): Promise<{
           role: true,
           schoolId: true,
           permissionsJson: true,
+          forcePasswordChange: true,
           isActive: true,
           isLocked: true,
           deletedAt: true,
@@ -435,7 +514,7 @@ export async function verifyActiveSessionToken(token: string): Promise<{
   }
 
   const u = session.user;
-  if (!u.isActive || u.isLocked || u.deletedAt) {
+  if (!u.isActive || u.isLocked || u.deletedAt || u.forcePasswordChange) {
     return null;
   }
   if (await isMaintenanceModeActive()) {

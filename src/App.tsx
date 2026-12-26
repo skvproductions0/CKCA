@@ -1,50 +1,54 @@
+import { lazy, Suspense } from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider } from './context/AppContext';
 import { ToastProvider } from './context/ToastContext';
 import { GlobalSelectEnhancer } from './components/ui/GlobalSelectEnhancer';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { LoadingSpinner } from './components/ui/Common';
 import { MainLayout } from './components/layout/MainLayout';
 import { CreatorLayout } from './components/layout/CreatorLayout';
 import { ProtectedRoute, CreatorRoute, PublicRoute } from './components/layout/ProtectedRoute';
 
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
-import StudentsPage from './pages/students/StudentsPage';
-import StudentProfilePage from './pages/students/StudentProfilePage';
-import StudentFormPage from './pages/students/StudentFormPage';
-import DeletedStudentsPage from './pages/students/DeletedStudentsPage';
-import ClassesPage from './pages/classes/ClassesPage';
-import TeachersPage from './pages/teachers/TeachersPage';
-import TeacherFormPage from './pages/teachers/TeacherFormPage';
-import DeletedTeachersPage from './pages/teachers/DeletedTeachersPage';
-import FeesPage from './pages/fees/FeesPage';
-import PaymentsPage from './pages/fees/PaymentsPage';
-import PaymentFormPage from './pages/fees/PaymentFormPage';
-import AttendancePage from './pages/attendance/AttendancePage';
-import AdmissionsPage from './pages/admissions/AdmissionsPage';
-import AdmissionFormPage from './pages/admissions/AdmissionFormPage';
-import SubjectsPage from './pages/subjects/SubjectsPage';
-import ExaminationsPage from './pages/examinations/ExaminationsPage';
-import ResultsPage from './pages/results/ResultsPage';
-import ReportsPage from './pages/reports/ReportsPage';
-import NotificationsPage from './pages/notifications/NotificationsPage';
-import BackupPage from './pages/backup/BackupPage';
-import SettingsPage from './pages/settings/SettingsPage';
-import TimetablePage from './pages/academic/TimetablePage';
-import PayrollExpensesPage from './pages/finance/PayrollExpensesPage';
-import PromotionsPage from './pages/students/PromotionsPage';
-import DocumentsPage from './pages/documents/DocumentsPage';
 
-// Creator Pages
-import CreatorDashboardPage from './pages/creator/CreatorDashboardPage';
-import CreatorSchoolsPage from './pages/creator/CreatorSchoolsPage';
-import CreatorSuperAdminsPage from './pages/creator/CreatorSuperAdminsPage';
-import CreatorFeaturesPage from './pages/creator/CreatorFeaturesPage';
-import CreatorSessionsPage from './pages/creator/CreatorSessionsPage';
-import CreatorActiveUsersPage from './pages/creator/CreatorActiveUsersPage';
-import CreatorAuditPage from './pages/creator/CreatorAuditPage';
-import CreatorBackupPage from './pages/creator/CreatorBackupPage';
-import CreatorSettingsPage from './pages/creator/CreatorSettingsPage';
+const StudentsPage = lazy(() => import('./pages/students/StudentsPage'));
+const StudentProfilePage = lazy(() => import('./pages/students/StudentProfilePage'));
+const StudentFormPage = lazy(() => import('./pages/students/StudentFormPage'));
+const DeletedStudentsPage = lazy(() => import('./pages/students/DeletedStudentsPage'));
+const ClassesPage = lazy(() => import('./pages/classes/ClassesPage'));
+const TeachersPage = lazy(() => import('./pages/teachers/TeachersPage'));
+const TeacherFormPage = lazy(() => import('./pages/teachers/TeacherFormPage'));
+const DeletedTeachersPage = lazy(() => import('./pages/teachers/DeletedTeachersPage'));
+const FeesPage = lazy(() => import('./pages/fees/FeesPage'));
+const PaymentsPage = lazy(() => import('./pages/fees/PaymentsPage'));
+const PaymentFormPage = lazy(() => import('./pages/fees/PaymentFormPage'));
+const AttendancePage = lazy(() => import('./pages/attendance/AttendancePage'));
+const AdmissionsPage = lazy(() => import('./pages/admissions/AdmissionsPage'));
+const AdmissionFormPage = lazy(() => import('./pages/admissions/AdmissionFormPage'));
+const SubjectsPage = lazy(() => import('./pages/subjects/SubjectsPage'));
+const ExaminationsPage = lazy(() => import('./pages/examinations/ExaminationsPage'));
+const ResultsPage = lazy(() => import('./pages/results/ResultsPage'));
+const ReportsPage = lazy(() => import('./pages/reports/ReportsPage'));
+const NotificationsPage = lazy(() => import('./pages/notifications/NotificationsPage'));
+const BackupPage = lazy(() => import('./pages/backup/BackupPage'));
+const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
+const TimetablePage = lazy(() => import('./pages/academic/TimetablePage'));
+const PayrollExpensesPage = lazy(() => import('./pages/finance/PayrollExpensesPage'));
+const PromotionsPage = lazy(() => import('./pages/students/PromotionsPage'));
+const DocumentsPage = lazy(() => import('./pages/documents/DocumentsPage'));
+
+// Creator Pages (lazy-loaded on demand)
+const CreatorDashboardPage = lazy(() => import('./pages/creator/CreatorDashboardPage'));
+const CreatorSchoolsPage = lazy(() => import('./pages/creator/CreatorSchoolsPage'));
+const CreatorSuperAdminsPage = lazy(() => import('./pages/creator/CreatorSuperAdminsPage'));
+const CreatorFeaturesPage = lazy(() => import('./pages/creator/CreatorFeaturesPage'));
+const CreatorSessionsPage = lazy(() => import('./pages/creator/CreatorSessionsPage'));
+const CreatorActiveUsersPage = lazy(() => import('./pages/creator/CreatorActiveUsersPage'));
+const CreatorAuditPage = lazy(() => import('./pages/creator/CreatorAuditPage'));
+const CreatorBackupPage = lazy(() => import('./pages/creator/CreatorBackupPage'));
+const CreatorSettingsPage = lazy(() => import('./pages/creator/CreatorSettingsPage'));
 
 function RootRedirect() {
   const { isCreator, impersonatedSchoolId } = useAuth();
@@ -56,12 +60,14 @@ function RootRedirect() {
 
 export default function App() {
   return (
-    <HashRouter>
-      <AuthProvider>
-        <AppProvider>
-          <ToastProvider>
-            <GlobalSelectEnhancer />
-            <Routes>
+    <ErrorBoundary>
+      <HashRouter>
+        <AuthProvider>
+          <AppProvider>
+            <ToastProvider>
+              <GlobalSelectEnhancer />
+              <Suspense fallback={<LoadingSpinner message="Loading module..." />}>
+                <Routes>
               {/* Public Route */}
               <Route element={<PublicRoute />}>
                 <Route path="/login" element={<LoginPage />} />
@@ -165,10 +171,12 @@ export default function App() {
               {/* Default redirects */}
               <Route path="/" element={<RootRedirect />} />
               <Route path="*" element={<RootRedirect />} />
-            </Routes>
-          </ToastProvider>
-        </AppProvider>
-      </AuthProvider>
-    </HashRouter>
+                </Routes>
+              </Suspense>
+            </ToastProvider>
+          </AppProvider>
+        </AuthProvider>
+      </HashRouter>
+    </ErrorBoundary>
   );
 }

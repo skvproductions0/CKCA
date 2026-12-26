@@ -16,9 +16,11 @@ import {
   ChevronRight,
   Crown,
   ExternalLink,
+  Lock,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../utils/helpers';
+import { ScreenLockOverlay, requestScreenLock } from '../security/ScreenLockOverlay';
 
 const creatorNavItems = [
   { path: '/creator/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -128,7 +130,10 @@ export function CreatorLayout() {
           )}
 
           <button
+            type="button"
             onClick={() => setCollapsed(!collapsed)}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             className="w-full flex items-center justify-center p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition-colors"
           >
             {collapsed ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
@@ -165,6 +170,16 @@ export function CreatorLayout() {
             </button>
 
             <button
+              type="button"
+              onClick={requestScreenLock}
+              title="Lock Screen (Ctrl+Shift+L)"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition-colors"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Lock</span>
+            </button>
+
+            <button
               onClick={handleLogout}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition-colors"
             >
@@ -179,6 +194,7 @@ export function CreatorLayout() {
           <Outlet />
         </main>
       </div>
+      <ScreenLockOverlay />
     </div>
   );
 }

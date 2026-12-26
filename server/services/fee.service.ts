@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { getPrismaClient } from '../database/client';
 import { createAuditLog } from './auth.service';
 import {
@@ -21,7 +22,7 @@ export async function getFeeCategories(schoolId?: string) {
       },
       orderBy: { sortOrder: 'asc' },
     });
-    if (scoped.length > 0) return scoped;
+    return scoped;
   }
   return db.feeCategory.findMany({
     where: { isActive: true },
@@ -284,6 +285,29 @@ export async function getStudentFees(studentId: string, academicYearId?: string,
   });
 }
 
+// Existing receipts are globally unique. Use a school code for new receipts
+// on multi-school installations without renumbering old receipts.
+async function nextReceipt(tx: Prisma.TransactionClient, year: number, schoolId?: string | null) {
+  const owner = schoolId ?? null;
+  const counter = await tx.receiptCounter.findFirst({ where: { year, schoolId: owner } });
+  let sequence = counter?.counter ?? 0;
+  const school = owner && await tx.school.count() > 1
+    ? await tx.school.findUniqueOrThrow({ where: { id: owner }, select: { code: true } })
+    : null;
+  let receiptNumber: string;
+  do {
+    receiptNumber = generateReceiptNumber(year, ++sequence);
+    if (school) receiptNumber = receiptNumber.replace('REC-', 'REC-' + school.code + '-');
+  } while (await tx.feePayment.findUnique({ where: { receiptNumber }, select: { id: true } }));
+
+  if (counter) {
+    await tx.receiptCounter.update({ where: { id: counter.id }, data: { counter: sequence } });
+  } else {
+    await tx.receiptCounter.create({ data: { schoolId: owner, year, counter: sequence } });
+  }
+  return receiptNumber;
+}
+
 export async function recordPayment(
   data: {
     studentId: string;
@@ -297,125 +321,121 @@ export async function recordPayment(
   },
   schoolId?: string
 ) {
-  const db = getPrismaClient();
   try {
-    let academicYearId = data.academicYearId;
-    if (!academicYearId) {
-      const activeYear = (await db.academicYear.findFirst({
-        where: { isCurrent: true, ...(schoolId ? { schoolId } : {}) },
-      })) || (await db.academicYear.findFirst({
-        where: schoolId ? { schoolId } : {},
-        orderBy: { startDate: 'desc' },
-      }));
-      if (!activeYear) {
-        throw new Error('No academic year configured. Please configure an academic year first.');
+    const payment = await getPrismaClient().$transaction(async (db) => {
+      if (!Number.isSafeInteger(data.amountPaise) || data.amountPaise <= 0) {
+        throw new Error('Enter a positive payment amount.');
       }
-      academicYearId = activeYear.id;
-    }
-
-    await assertSessionWritable(academicYearId);
-    if (schoolId) {
-      const student = await db.student.findUnique({ where: { id: data.studentId } });
-      if (!student || (student.schoolId && student.schoolId !== schoolId)) {
-        throw new Error('Student not found or does not belong to this school.');
+      let academicYearId = data.academicYearId;
+      if (!academicYearId) {
+        const activeYear = (await db.academicYear.findFirst({
+          where: { isCurrent: true, ...(schoolId ? { schoolId } : {}) },
+        })) || (await db.academicYear.findFirst({
+          where: schoolId ? { schoolId } : {},
+          orderBy: { startDate: 'desc' },
+        }));
+        if (!activeYear) {
+          throw new Error('No academic year configured. Please configure an academic year first.');
+        }
+        academicYearId = activeYear.id;
       }
-    }
-    const year = new Date().getFullYear();
-    let counter = await db.receiptCounter.findFirst({
-      where: { year, ...(schoolId ? { schoolId } : {}) },
-    });
-    if (!counter) {
-      counter = await db.receiptCounter.create({
-        data: { year, counter: 0, ...(schoolId ? { schoolId } : {}) },
-      });
-    }
-    const newCounter = counter.counter + 1;
-    await db.receiptCounter.update({ where: { id: counter.id }, data: { counter: newCounter } });
 
-    const receiptNumber = generateReceiptNumber(year, newCounter);
-
-    const studentFee = await db.studentFee.findFirst({
-      where: {
-        studentId: data.studentId,
-        academicYearId,
-        ...(schoolId ? { schoolId } : {}),
-      },
-    });
-
-    const previousDue = studentFee
-      ? Math.max(0, studentFee.totalPaise + (studentFee.previousDuePaise || 0) - studentFee.paidPaise - (studentFee.discountPaise || 0))
-      : 0;
-
-    let validCollectedById: string | null = null;
-    if (data.collectedById) {
-      const user = await db.user.findUnique({ where: { id: data.collectedById } });
-      if (user) validCollectedById = user.id;
-    }
-
-    let validFeeCategoryId: string | null = null;
-    if (data.feeCategoryId) {
-      const cat = await db.feeCategory.findUnique({ where: { id: data.feeCategoryId } });
-      if (cat) validFeeCategoryId = cat.id;
-    }
-
-    const payment = await db.feePayment.create({
-      data: {
-        receiptNumber,
-        studentId: data.studentId,
-        academicYearId,
-        amountPaise: data.amountPaise,
-        paymentDate: data.paymentDate,
-        paymentMethod: data.paymentMethod as 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'OTHER',
-        feeCategoryId: validFeeCategoryId,
-        previousDuePaise: previousDue,
-        currentDuePaise: Math.max(0, previousDue - data.amountPaise),
-        remarks: data.remarks,
-        collectedById: validCollectedById,
-        ...(schoolId ? { schoolId } : {}),
-      },
-      include: {
-        student: { include: { class: true, section: true } },
-        feeCategory: true,
-        academicYear: true,
-        collectedBy: { select: { fullName: true } },
-      },
-    });
-
-    if (studentFee) {
-      const newPaid = studentFee.paidPaise + data.amountPaise;
-      await db.studentFee.update({
-        where: { id: studentFee.id },
-        data: { paidPaise: newPaid },
-      });
-    } else {
-      const student = await db.student.findUnique({ where: { id: data.studentId } });
-      let structureId: string | null = null;
-      let totalPaise = 0;
-      if (student?.classId) {
-        const fs = await db.feeStructure.findFirst({
-          where: {
-            classId: student.classId,
-            academicYearId,
-            isActive: true,
-            ...(schoolId ? { schoolId } : {}),
-          },
-        });
-        if (fs) {
-          structureId = fs.id;
-          totalPaise = fs.totalPaise;
+      await assertSessionWritable(academicYearId, db);
+      if (schoolId) {
+        const student = await db.student.findFirst({ where: { id: data.studentId, schoolId } });
+        if (!student) throw new Error('Student not found in this school.');
+        if (!await db.academicYear.findFirst({ where: { id: academicYearId, schoolId } })) {
+          throw new Error('Academic year not found in this school.');
         }
       }
-      await db.studentFee.create({
-        data: {
+      const receiptNumber = await nextReceipt(db, new Date().getFullYear(), schoolId);
+
+      const studentFee = await db.studentFee.findFirst({
+        where: {
           studentId: data.studentId,
           academicYearId,
-          feeStructureId: structureId,
-          totalPaise,
-          paidPaise: data.amountPaise,
-          ...(schoolId || student?.schoolId ? { schoolId: schoolId || student?.schoolId } : {}),
+          ...(schoolId ? { schoolId } : {}),
         },
       });
-    }
+
+      const previousDue = studentFee
+        ? Math.max(0, studentFee.totalPaise + (studentFee.previousDuePaise || 0) - studentFee.paidPaise - (studentFee.discountPaise || 0))
+        : 0;
+
+      let validCollectedById: string | null = null;
+      if (data.collectedById) {
+        const user = await db.user.findUnique({ where: { id: data.collectedById } });
+        if (user) validCollectedById = user.id;
+      }
+
+      let validFeeCategoryId: string | null = null;
+      if (data.feeCategoryId) {
+        const cat = await db.feeCategory.findUnique({ where: { id: data.feeCategoryId } });
+        if (!cat || (schoolId && cat.schoolId && cat.schoolId !== schoolId)) throw new Error('Invalid fee category.');
+        validFeeCategoryId = cat.id;
+      }
+
+      const payment = await db.feePayment.create({
+        data: {
+          receiptNumber,
+          studentId: data.studentId,
+          academicYearId,
+          amountPaise: data.amountPaise,
+          paymentDate: data.paymentDate,
+          paymentMethod: data.paymentMethod as 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'OTHER',
+          feeCategoryId: validFeeCategoryId,
+          previousDuePaise: previousDue,
+          currentDuePaise: Math.max(0, previousDue - data.amountPaise),
+          remarks: data.remarks,
+          collectedById: validCollectedById,
+          ...(schoolId ? { schoolId } : {}),
+        },
+        include: {
+          student: { include: { class: true, section: true } },
+          feeCategory: true,
+          academicYear: true,
+          collectedBy: { select: { fullName: true } },
+        },
+      });
+
+      if (studentFee) {
+        const newPaid = studentFee.paidPaise + data.amountPaise;
+        await db.studentFee.update({
+          where: { id: studentFee.id },
+          data: { paidPaise: newPaid },
+        });
+      } else {
+        const student = await db.student.findUnique({ where: { id: data.studentId } });
+        let structureId: string | null = null;
+        let totalPaise = 0;
+        if (student?.classId) {
+          const fs = await db.feeStructure.findFirst({
+            where: {
+              classId: student.classId,
+              academicYearId,
+              isActive: true,
+              ...(schoolId ? { schoolId } : {}),
+            },
+          });
+          if (fs) {
+            structureId = fs.id;
+            totalPaise = fs.totalPaise;
+          }
+        }
+        await db.studentFee.create({
+          data: {
+            studentId: data.studentId,
+            academicYearId,
+            feeStructureId: structureId,
+            totalPaise,
+            paidPaise: data.amountPaise,
+            ...(schoolId || student?.schoolId ? { schoolId: schoolId || student?.schoolId } : {}),
+          },
+        });
+      }
+
+      return payment;
+    });
 
     await createAuditLog(
       data.collectedById,
@@ -452,7 +472,7 @@ export async function getPayments(
 
   const targetSchoolId = schoolId || filters.schoolId;
   const where: Record<string, unknown> = {
-    status: 'COMPLETED',
+    status: { in: ['COMPLETED', 'CANCELLED'] },
     ...(targetSchoolId ? { schoolId: targetSchoolId } : {}),
   };
 
@@ -489,28 +509,33 @@ export async function getPayments(
 }
 
 export async function cancelPayment(paymentId: string, userId: string, schoolId?: string) {
-  const db = getPrismaClient();
-  const payment = await db.feePayment.findUnique({ where: { id: paymentId } });
-  if (!payment) throw new Error('Payment not found.');
-  if (schoolId && payment.schoolId && payment.schoolId !== schoolId) {
-    throw new Error('Payment not found.');
-  }
-  if (payment.status !== 'COMPLETED') throw new Error('Payment is already cancelled.');
-
-  await db.feePayment.update({
-    where: { id: paymentId },
-    data: { status: 'CANCELLED' },
-  });
-
-  const studentFee = await db.studentFee.findFirst({
-    where: { studentId: payment.studentId, academicYearId: payment.academicYearId },
-  });
-  if (studentFee) {
-    await db.studentFee.update({
-      where: { id: studentFee.id },
-      data: { paidPaise: Math.max(0, studentFee.paidPaise - payment.amountPaise) },
+  if (!paymentId) throw new Error('Payment not found.');
+  const payment = await getPrismaClient().$transaction(async (tx) => {
+    const receipt = await tx.feePayment.findFirst({
+      where: { id: paymentId, schoolId },
     });
-  }
+    if (!receipt) throw new Error('Payment not found.');
+    if (receipt.status !== 'COMPLETED') throw new Error('Payment is already cancelled.');
+    await assertSessionWritable(receipt.academicYearId, tx);
+
+    const cancelled = await tx.feePayment.update({
+      where: { id: receipt.id, status: 'COMPLETED' },
+      data: { status: 'CANCELLED' },
+    });
+    const reversal = await tx.studentFee.updateMany({
+      where: {
+        studentId: receipt.studentId,
+        academicYearId: receipt.academicYearId,
+        OR: [{ schoolId: receipt.schoolId }, { schoolId: null }],
+        paidPaise: { gte: receipt.amountPaise },
+      },
+      data: { paidPaise: { decrement: receipt.amountPaise } },
+    });
+    if (reversal.count !== 1) {
+      throw new Error('Cannot reverse this receipt. Check the student’s paid balance for this academic year.');
+    }
+    return cancelled;
+  });
 
   await createAuditLog(
     userId,
@@ -645,7 +670,7 @@ export interface AdmissionFeeItemInput {
  * Supports multi-category fee items and custom "Other" fee labels with atomic receipt numbering.
  */
 export async function recordAdmissionFeePayments(
-  txOrDb: Parameters<Parameters<ReturnType<typeof getPrismaClient>['$transaction']>[0]>[0] | ReturnType<typeof getPrismaClient>,
+  txOrDb: Prisma.TransactionClient,
   params: {
     schoolId?: string | null;
     studentId: string;
@@ -697,15 +722,6 @@ export async function recordAdmissionFeePayments(
     if (collector) validCollectedById = collector.id;
   }
 
-  let receiptCounter = await txOrDb.receiptCounter.findFirst({
-    where: { year, ...(schoolId ? { schoolId } : {}) },
-  });
-  if (!receiptCounter) {
-    receiptCounter = await txOrDb.receiptCounter.create({
-      data: { year, counter: 0, ...(schoolId ? { schoolId } : {}) },
-    });
-  }
-
   let otherFallbackCatId: string | null = null;
   const needsOtherFallback = lineItems.some((item) => !item.feeCategoryId && item.customName);
   if (needsOtherFallback) {
@@ -719,17 +735,17 @@ export async function recordAdmissionFeePayments(
     if (otherCat) otherFallbackCatId = otherCat.id;
   }
 
-  let currentCounter = receiptCounter.counter;
   let runningDue = Math.max(0, initialTotalDuePaise);
   let totalPaidRecorded = 0;
 
   for (const item of lineItems) {
-    currentCounter += 1;
+    const receiptNumber = await nextReceipt(txOrDb, year, schoolId);
 
     let validFeeCategoryId: string | null = null;
     if (item.feeCategoryId) {
       const cat = await txOrDb.feeCategory.findUnique({ where: { id: item.feeCategoryId } });
-      if (cat) validFeeCategoryId = cat.id;
+      if (!cat || (schoolId && cat.schoolId && cat.schoolId !== schoolId)) throw new Error('Invalid fee category.');
+      validFeeCategoryId = cat.id;
     } else if (item.customName && otherFallbackCatId) {
       validFeeCategoryId = otherFallbackCatId;
     }
@@ -746,7 +762,7 @@ export async function recordAdmissionFeePayments(
     await txOrDb.feePayment.create({
       data: {
         ...(schoolId ? { schoolId } : {}),
-        receiptNumber: `REC-${year}-${String(currentCounter).padStart(5, '0')}`,
+        receiptNumber,
         studentId,
         academicYearId,
         feeCategoryId: validFeeCategoryId,
@@ -763,11 +779,6 @@ export async function recordAdmissionFeePayments(
 
     totalPaidRecorded += item.paidPaise;
   }
-
-  await txOrDb.receiptCounter.update({
-    where: { id: receiptCounter.id },
-    data: { counter: currentCounter },
-  });
 
   return totalPaidRecorded;
 }

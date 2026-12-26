@@ -1,3 +1,4 @@
+import { TEST_CREATOR } from './helpers/electronHarness';
 import fs from 'fs';
 import path from 'path';
 import { test, expect } from '@playwright/test';
@@ -57,7 +58,9 @@ test.describe('CKCA Remaining Modules Full UI E2E', () => {
       await expect(page.getByRole('heading', { name: 'Direct Flow Student Edited' }).first()).toBeVisible();
 
       // Move to Recycle Bin from Students page -> Restore back
+      await page.getByRole('heading', { name: 'Direct Flow Student Edited' }).first().waitFor();
       await page.getByRole('link', { name: 'Students' }).click();
+      await expect(page.getByRole('heading', { name: 'Students' })).toBeVisible();
       await page.getByPlaceholder(/Search by name, admission no, phone/i).fill('Direct Flow Student Edited');
       const editedRow = page.locator('tr', { hasText: 'Direct Flow Student Edited' }).first();
       await expect(editedRow).toBeVisible();
@@ -115,6 +118,7 @@ test.describe('CKCA Remaining Modules Full UI E2E', () => {
       const attClassSel = page.locator('select').filter({ hasText: 'Select class' }).first();
       if (class8Val) await attClassSel.selectOption(class8Val);
       await expect(page.getByRole('button', { name: /Save Attendance/i })).toBeVisible();
+      await page.getByRole('button', { name: 'All Present' }).click();
       await page.getByRole('button', { name: /Save Attendance/i }).click();
       await expect(page.getByText(/Attendance saved/i)).toBeVisible();
 
@@ -166,9 +170,9 @@ test.describe('CKCA Remaining Modules Full UI E2E', () => {
       await page.getByRole('link', { name: 'Backup & Restore' }).click();
       await page.getByRole('button', { name: /Backup as JSON/i }).click();
       await expect(page.getByText(/JSON backup created/i)).toBeVisible();
-      const jsonBackups = fs.readdirSync(path.join(ctx.dataDir, 'backups')).filter((f) => f.endsWith('.json'));
+      const jsonBackups = fs.readdirSync(path.join(ctx.dataDir, 'backups', 'schools'), { recursive: true, encoding: 'utf8' }).filter((f) => path.basename(f).startsWith('school-backup-') && !f.includes('.assets') && f.endsWith('.json'));
       expect(jsonBackups.length).toBeGreaterThanOrEqual(1);
-      const parsedBackup = JSON.parse(fs.readFileSync(path.join(ctx.dataDir, 'backups', jsonBackups[0]), 'utf8'));
+      const parsedBackup = JSON.parse(fs.readFileSync(path.join(ctx.dataDir, 'backups', 'schools', jsonBackups[0]), 'utf8'));
       expect(parsedBackup?.format).toBe('ckca-json-backup');
       expect(Array.isArray(parsedBackup?.tables?.students)).toBe(true);
       expect(Array.isArray(parsedBackup?.attachments)).toBe(true);
@@ -197,6 +201,7 @@ test.describe('CKCA Remaining Modules Full UI E2E', () => {
       await page.getByRole('button', { name: 'Logout' }).click();
       await expect(page.getByRole('button', { name: /Creator Portal/i })).toBeVisible();
       await page.getByRole('button', { name: /Creator Portal/i }).click();
+      await page.getByPlaceholder('Enter password').fill(TEST_CREATOR);
       await page.getByRole('button', { name: /Enter Creator Console/i }).click();
       await expect(page.getByText('Creator Level Control Centre')).toBeVisible();
 

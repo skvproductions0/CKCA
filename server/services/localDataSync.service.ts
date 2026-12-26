@@ -1,12 +1,11 @@
+import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {
   getDatabasePath,
   getPrismaClient,
-  ensureCreatorSeparationTables,
-  migrateLegacyCreatorData,
 } from '../database/client';
-import { getUploadsPath, resolveLocalDataPath } from './file.service';
+import { getUploadsPath, resolveLocalDataPath, restoreAttachment } from './file.service';
 
 export interface LocalDataSyncResult {
   localDataPath: string;
@@ -1398,7 +1397,7 @@ function collectJsonBackupAttachments(tables: {
   students: Array<Record<string, unknown>>;
   admissions: Array<Record<string, unknown>>;
   documents: Array<Record<string, unknown>>;
-}): JsonBackupAttachment[] {
+}, scoped: boolean): JsonBackupAttachment[] {
   const uploadsRoot = path.resolve(getUploadsPath());
   const uploadsPrefix = uploadsRoot + path.sep;
   const candidatePaths = new Set<string>();
@@ -1423,7 +1422,7 @@ function collectJsonBackupAttachments(tables: {
     addIfLocal(sc.stampPath);
   }
   for (const ss of tables.schoolSettings) addIfLocal(ss.logoPath);
-  for (const f of collectWalkedFiles(uploadsRoot)) {
+  if (!scoped) for (const f of collectWalkedFiles(uploadsRoot)) {
     candidatePaths.add(f);
   }
 
@@ -1436,7 +1435,7 @@ function collectJsonBackupAttachments(tables: {
       const resolved = path.resolve(orig);
       const key = normalizeAttachmentKey(resolved);
       if (seenResolved.has(key)) continue;
-      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) continue;
+      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) throw new Error('Missing attachment.');
       seenResolved.add(key);
 
       const isInsideUploads = process.platform === 'win32'
@@ -1447,10 +1446,10 @@ function collectJsonBackupAttachments(tables: {
         ? path.relative(uploadsRoot, resolved).replace(/\\/g, '/')
         : `restored/${path.basename(resolved)}`;
 
-      if (!isInsideUploads && usedRelPaths.has(relPath.toLowerCase())) {
+      while (usedRelPaths.has(relPath.toLowerCase())) {
         const ext = path.extname(resolved);
         const base = path.basename(resolved, ext);
-        relPath = `restored/${base}-${usedRelPaths.size}${ext}`;
+        relPath = `restored/${base}-${randomUUID()}${ext}`;
       }
       usedRelPaths.add(relPath.toLowerCase());
 
@@ -1460,44 +1459,23 @@ function collectJsonBackupAttachments(tables: {
         base64: fs.readFileSync(resolved).toString('base64'),
       });
     } catch {
-      // Skip unreadable file rather than failing entire backup
+      throw new Error('Could not back up file ' + orig);
     }
   }
 
   return attachments;
 }
 
-function restoreJsonBackupAttachments(attachments?: JsonBackupAttachment[]): Map<string, string> {
-  const uploadsRoot = path.resolve(getUploadsPath());
-  const uploadsPrefix = uploadsRoot + path.sep;
-  fs.mkdirSync(uploadsRoot, { recursive: true });
+function restoreJsonBackupAttachments(attachments: JsonBackupAttachment[] | undefined, createdFiles: string[]): Map<string, string> {
   const pathMap = new Map<string, string>();
-
-  if (!Array.isArray(attachments)) return pathMap;
-
-  for (const att of attachments) {
-    try {
-      if (!att || typeof att.base64 !== 'string' || typeof att.relativePath !== 'string') continue;
-      const sanitizedRel = att.relativePath.replace(/\0/g, '').replace(/^[/\\]+/, '');
-      if (!sanitizedRel) continue;
-      const destPath = path.resolve(uploadsRoot, sanitizedRel);
-      const inside = process.platform === 'win32'
-        ? destPath.toLowerCase().startsWith(uploadsPrefix.toLowerCase())
-        : destPath.startsWith(uploadsPrefix);
-      if (!inside) continue;
-
-      fs.mkdirSync(path.dirname(destPath), { recursive: true });
-      fs.writeFileSync(destPath, Buffer.from(att.base64, 'base64'));
-
-      if (att.originalPath) {
-        pathMap.set(normalizeAttachmentKey(att.originalPath), destPath);
-      }
-      pathMap.set(normalizeAttachmentKey(destPath), destPath);
-    } catch {
-      // Continue restoring remaining attachments
+  for (const att of attachments || []) {
+    if (!att || typeof att.base64 !== 'string' || typeof att.relativePath !== 'string' || !att.originalPath) {
+      throw new Error('Invalid JSON backup attachment.');
     }
+    const data = Buffer.from(att.base64, 'base64');
+    if (data.toString('base64') !== att.base64) throw new Error('Invalid attachment data.');
+    pathMap.set(normalizeAttachmentKey(att.originalPath), restoreAttachment(att.relativePath, data, createdFiles));
   }
-
   return pathMap;
 }
 
@@ -1510,20 +1488,11 @@ function remapRestoredFilePath(val: unknown, pathMap: Map<string, string>): unkn
   const mapped = pathMap.get(normalizeAttachmentKey(trimmed));
   if (mapped) return mapped;
 
-  // Fallback: if stored path sits outside current uploads but matches an existing basename in uploads/
-  try {
-    if (!fs.existsSync(trimmed)) {
-      const uploadsRoot = path.resolve(getUploadsPath());
-      const base = path.basename(trimmed);
-      const match = collectWalkedFiles(uploadsRoot).find((f) => path.basename(f).toLowerCase() === base.toLowerCase());
-      if (match) return match;
-    }
-  } catch { /* ignore */ }
+  if (!fs.existsSync(trimmed)) throw new Error('Missing attachment ' + path.basename(trimmed) + ' in JSON backup.');
   return val;
 }
 
-export async function exportFullJsonSnapshot(filePath: string): Promise<string> {
-  const db = getPrismaClient();
+export async function exportFullJsonSnapshot(filePath: string, db = getPrismaClient(), scoped = false): Promise<string> {
   const [
     systemConfigs,
     creatorAccounts,
@@ -1558,7 +1527,7 @@ export async function exportFullJsonSnapshot(filePath: string): Promise<string> 
     timetableSlots,
     salaryPayments,
     expenses,
-  ] = await Promise.all([
+  ] = await db.$transaction([
     db.systemConfig.findMany(),
     db.creatorAccount.findMany(),
     db.creatorSession.findMany(),
@@ -1601,7 +1570,7 @@ export async function exportFullJsonSnapshot(filePath: string): Promise<string> 
     students: students as unknown as Array<Record<string, unknown>>,
     admissions: admissions as unknown as Array<Record<string, unknown>>,
     documents: documents as unknown as Array<Record<string, unknown>>,
-  });
+  }, scoped);
 
   const payload: JsonBackupPayload = {
     format: 'ckca-json-backup',
@@ -1645,7 +1614,13 @@ export async function exportFullJsonSnapshot(filePath: string): Promise<string> 
     },
   };
 
-  writeJsonFile(filePath, payload);
+  const temp = filePath + '.' + randomUUID() + '.tmp';
+  try {
+    writeJsonFile(temp, payload);
+    fs.renameSync(temp, filePath);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
   return filePath;
 }
 
@@ -1670,6 +1645,23 @@ export function validateJsonBackupFile(backupPath: string): JsonBackupPayload {
   ) {
     throw new Error('Selected JSON file is not a valid CKCA backup snapshot.');
   }
+  const { tables, version = 1, attachments } = candidate;
+  const required: Array<keyof JsonBackupPayload['tables']> = [
+    'systemConfigs', 'schools', 'users', 'sessions', 'schoolFeatures', 'schoolSettings',
+    'gradingRules', 'feeCategories', 'academicYears', 'classes', 'teachers', 'sections',
+    'students', 'admissions', 'subjects', 'feeStructures', 'feeStructureItems', 'studentFees',
+    'feePayments', 'attendances', 'exams', 'results', 'documents', 'notifications',
+    'auditLogs', 'receiptCounters', 'admissionCounters',
+  ];
+  if (version === 3) {
+    required.push('creatorAccounts', 'creatorSessions', 'creatorAuditLogs', 'timetableSlots', 'salaryPayments', 'expenses');
+  }
+  if (![1, 2, 3].includes(version) || !tables.schools.length ||
+      required.some(key => !Array.isArray(tables[key])) ||
+      Object.values(tables).some(rows => !Array.isArray(rows)) ||
+      ((version === 3 || attachments !== undefined) && !Array.isArray(attachments))) {
+    throw new Error('Incomplete or unsupported CKCA JSON backup.');
+  }
   return candidate as JsonBackupPayload;
 }
 
@@ -1685,12 +1677,9 @@ async function insertInChunks<T>(
   }
 }
 
-export async function restoreFullJsonSnapshot(backupPath: string): Promise<void> {
-  const payload = validateJsonBackupFile(backupPath);
+export async function restoreFullJsonSnapshot(payload: JsonBackupPayload, db: ReturnType<typeof getPrismaClient>, createdFiles: string[]): Promise<void> {
   const t = payload.tables;
-  const db = getPrismaClient();
-
-  const restoredPathMap = restoreJsonBackupAttachments(payload.attachments);
+  const restoredPathMap = restoreJsonBackupAttachments(payload.attachments, createdFiles);
 
   const remapFields = <T extends Record<string, unknown>>(rows: T[] | undefined, fields: string[]): T[] | undefined => {
     if (!rows || rows.length === 0) return rows;
@@ -1711,8 +1700,6 @@ export async function restoreFullJsonSnapshot(backupPath: string): Promise<void>
   const remappedStudents = remapFields(t.students as Record<string, unknown>[], ['photoPath']);
   const remappedAdmissions = remapFields(t.admissions as Record<string, unknown>[], ['photoPath']);
   const remappedDocuments = remapFields(t.documents as Record<string, unknown>[], ['filePath']);
-
-  await ensureCreatorSeparationTables();
 
   await db.$transaction(
     async (tx) => {
@@ -1800,9 +1787,6 @@ export async function restoreFullJsonSnapshot(backupPath: string): Promise<void>
     },
     { maxWait: 10000, timeout: 60000 }
   );
-
-  // If restoring an older v1/v2 backup that stored CREATOR inside User/Session/AuditLog, migrate automatically
-  await migrateLegacyCreatorData();
 }
 
 /**

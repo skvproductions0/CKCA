@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Search, MoreVertical, Eye, Trash2, Users, Archive, Printer, IdCard } from 'lucide-react';
+import { Plus, Search, MoreVertical, Eye, Trash2, Users, Archive, Printer, IdCard, FileSpreadsheet } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -9,6 +9,7 @@ import { Button } from '../../components/ui/Button';
 import { Select } from '../../components/ui/Select';
 import { TypeConfirmDialog } from '../../components/ui/Modal';
 import { StudentIdCardModal } from '../../components/students/StudentIdCardModal';
+import { ExcelImportModal } from '../../components/import/ExcelImportModal';
 import { formatCurrency, apiCall } from '../../utils/helpers';
 import { printUnpaidStudentsReport, UnpaidClassGroupPDF, StudentIDCardData } from '../../utils/pdf';
 import { Student } from '../../types';
@@ -95,6 +96,7 @@ export default function StudentsPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
   const [idCardStudents, setIdCardStudents] = useState<StudentIDCardData[] | null>(null);
+  const [showImportModal, setShowImportModal] = useState(false);
 
   const toggleSelect = (rowId: string) =>
     setSelectedIds((prev) => (prev.includes(rowId) ? prev.filter((x) => x !== rowId) : [...prev, rowId]));
@@ -351,9 +353,15 @@ export default function StudentsPage() {
               </Button>
             )}
             {can('students', 'create') && (
-              <Button onClick={() => navigate('/students/add')}>
-                <Plus className="w-4 h-4" /> Add Student
-              </Button>
+              <>
+                <Button variant="secondary" onClick={() => setShowImportModal(true)}>
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-500" />
+                  Import Excel
+                </Button>
+                <Button onClick={() => navigate('/students/add')}>
+                  <Plus className="w-4 h-4" /> Add Student
+                </Button>
+              </>
             )}
           </div>
         }
@@ -489,6 +497,16 @@ export default function StudentsPage() {
         students={idCardStudents || []}
         schoolSettings={schoolSettings}
         sessionName={academicYear?.name}
+      />
+
+      <ExcelImportModal
+        isOpen={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        kind="students"
+        onImported={() => {
+          loadClasses();
+          loadStudents();
+        }}
       />
 
       {/* Type-to-confirm delete dialog */}
