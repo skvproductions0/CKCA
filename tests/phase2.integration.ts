@@ -3,7 +3,8 @@ import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getTemplatePath, getPrismaClient, disconnectDatabase, initializeDatabase } from '../server/database/client';
-import { setupAccounts, login, validateSession } from '../server/services/auth.service';
+import { login, validateSession, hashPassword } from '../server/services/auth.service';
+import { createSchool } from '../server/services/creator.service';
 import { getUploadsPath } from '../server/services/file.service';
 import { flushPendingLocalDataSync } from '../server/services/localDataSync.service';
 import {
@@ -48,11 +49,21 @@ test('Phase 2 offline security end-to-end verification', async (t) => {
   });
 
   await initializeDatabase();
-  await setupAccounts(ADMIN_PASS, CREATOR_PASS);
   const db = getPrismaClient();
-  const schoolA = await db.school.findFirstOrThrow();
+  const creator = await db.creatorAccount.findFirstOrThrow();
+  const schoolA = await createSchool({ name: 'First School', code: 'CKCA01' }, creator.id);
   const schoolB = await db.school.create({ data: { name: 'Second School', code: 'SEC02' } });
-  const admin = await db.user.findFirstOrThrow();
+  const admin = await db.user.create({
+    data: {
+      schoolId: schoolA.id,
+      username: 'admin',
+      email: 'admin@school.edu',
+      fullName: 'Super Admin',
+      role: 'SUPER_ADMIN',
+      passwordHash: await hashPassword(ADMIN_PASS),
+      isActive: true,
+    },
+  });
 
   const photoPath = path.join(getUploadsPath(), 'alice-phase2.png');
   fs.writeFileSync(photoPath, 'alice-original-bytes');

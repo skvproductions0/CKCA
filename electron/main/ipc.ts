@@ -2,6 +2,7 @@ import { ipcMain, IpcMainInvokeEvent } from 'electron';
 import {
   login,
   needsSetup,
+  hasSchools,
   setupAccounts,
   logout,
   validateSession,
@@ -161,6 +162,7 @@ function handle(
         'auth:validate',
         'auth:logout',
         'auth:needsSetup',
+        'auth:hasSchools',
         'auth:setup',
         'security:resetWithRecoveryCode',
       ];
@@ -224,6 +226,7 @@ function handle(
 export function registerIpcHandlers(): void {
   // Auth
   handle('auth:needsSetup', async () => needsSetup());
+  handle('auth:hasSchools', async () => hasSchools());
   handle('auth:setup', async (_event, admin: unknown, creator: unknown) => setupAccounts(admin as string, creator as string));
   handle('auth:login', async (event, username: unknown, password: unknown, schoolCode?: unknown, replacement?: unknown) => {
     const result = await login(username as string, password as string, schoolCode as string | undefined, undefined, replacement as string | undefined);

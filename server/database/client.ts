@@ -1,7 +1,15 @@
 import { Prisma, PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
 import path from "path";
 import { app } from "electron";
 import fs from "fs";
+
+// Developer-owned Creator account seeded on fresh installations (stored bcrypt-hashed in DB).
+// Replace PRECONFIGURED_CREATOR_PASSWORD with a strong secret before shipping to production customers.
+const PRECONFIGURED_CREATOR_USERNAME = "creator";
+const PRECONFIGURED_CREATOR_EMAIL = "creator@ckcareeracademy.com";
+const PRECONFIGURED_CREATOR_PASSWORD = "creator";
+const CREATOR_SALT_ROUNDS = 12;
 
 let prisma: PrismaClient | null = null;
 
@@ -105,97 +113,35 @@ export async function initializeDatabase(): Promise<void> {
   const db = getPrismaClient();
   await db.$connect();
 
-  // Ensure Creator separation tables exist (for packaged production DBs and restored backups)
+  // Ensure creator separation tables exist (for packaged production DBs and restored backups)
   await ensureCreatorSeparationTables();
   await migrateLegacyCreatorData();
 
-  let defaultSchool = await db.school.findFirst({ where: { deletedAt: null } });
-  if (!defaultSchool) {
-    defaultSchool = await db.school.create({
+  // Always ensure the developer-controlled Creator account exists (bcrypt-hashed).
+  // End-users cannot create or overwrite this account from the app UI.
+  const creatorCount = await db.creatorAccount.count();
+  if (creatorCount === 0) {
+    const passwordHash = await bcrypt.hash(PRECONFIGURED_CREATOR_PASSWORD, CREATOR_SALT_ROUNDS);
+    await db.creatorAccount.create({
       data: {
-        id: "school_ckca_default",
-        name: "CK CAREER ACADEMY",
-        shortCode: "CKCA",
-        code: "CKCA01",
-        status: "ACTIVE",
-        principalName: "Dr. Rajesh Sharma",
-        phone: "+91 98765 43210",
-        email: "info@ckcareeracademy.edu",
-        address: "123 Education Lane, Knowledge City, State - 110001",
+        username: PRECONFIGURED_CREATOR_USERNAME,
+        email: PRECONFIGURED_CREATOR_EMAIL,
+        fullName: "System Creator & Owner",
+        passwordHash,
+        isActive: true,
       },
     });
   }
 
-  const settingsCount = await db.schoolSetting.count();
-  if (settingsCount === 0) {
-    await db.schoolSetting.create({
-      data: {
-        schoolId: defaultSchool.id,
-        schoolName: defaultSchool.name,
-        address: "123 Education Lane, Knowledge City, State - 110001",
-        phone: "+91 98765 43210",
-        email: "info@abcschool.edu",
-        website: "www.abcschool.edu",
-        principalName: "Dr. Rajesh Sharma",
-        registrationNumber: "REG-2020-001",
-        receiptFooter: "This is a computer generated receipt.",
-        reportCardFooter:
-          "Promotion is subject to satisfactory performance and attendance.",
-      },
+  // Schools are created exclusively from the Creator Portal after login.
+  // Only backfill legacy unassigned users when an existing school is already present.
+  const existingSchool = await db.school.findFirst({ where: { deletedAt: null } });
+  if (existingSchool) {
+    await db.user.updateMany({
+      where: { schoolId: null, role: { not: "CREATOR" }, deletedAt: null },
+      data: { schoolId: existingSchool.id },
     });
   }
-
-  const yearCount = await db.academicYear.count({ where: { schoolId: defaultSchool.id } });
-  if (yearCount === 0) {
-    const currentYear = new Date().getFullYear();
-    await db.academicYear.create({
-      data: {
-        schoolId: defaultSchool.id,
-        name: `${currentYear}-${String(currentYear + 1).slice(-2)}`,
-        startDate: new Date(`${currentYear}-04-01`),
-        endDate: new Date(`${currentYear + 1}-03-31`),
-        isCurrent: true,
-      },
-    });
-  }
-
-  const gradingCount = await db.gradingRule.count();
-  if (gradingCount === 0) {
-    await db.gradingRule.createMany({
-      data: [
-        { schoolId: defaultSchool.id, grade: "A+", minPercent: 90, maxPercent: 100, sortOrder: 1 },
-        { schoolId: defaultSchool.id, grade: "A", minPercent: 80, maxPercent: 89.99, sortOrder: 2 },
-        { schoolId: defaultSchool.id, grade: "B+", minPercent: 70, maxPercent: 79.99, sortOrder: 3 },
-        { schoolId: defaultSchool.id, grade: "B", minPercent: 60, maxPercent: 69.99, sortOrder: 4 },
-        { schoolId: defaultSchool.id, grade: "C", minPercent: 50, maxPercent: 59.99, sortOrder: 5 },
-        { schoolId: defaultSchool.id, grade: "D", minPercent: 40, maxPercent: 49.99, sortOrder: 6 },
-        { schoolId: defaultSchool.id, grade: "F", minPercent: 0, maxPercent: 39.99, sortOrder: 7 },
-      ],
-    });
-  }
-
-  const feeCategoryCount = await db.feeCategory.count();
-  if (feeCategoryCount === 0) {
-    await db.feeCategory.createMany({
-      data: [
-        { schoolId: defaultSchool.id, name: "Admission Fee", sortOrder: 1 },
-        { schoolId: defaultSchool.id, name: "Tuition Fee", sortOrder: 2 },
-        { schoolId: defaultSchool.id, name: "Annual Fee", sortOrder: 3 },
-        { schoolId: defaultSchool.id, name: "Examination Fee", sortOrder: 4 },
-        { schoolId: defaultSchool.id, name: "Transport Fee", sortOrder: 5 },
-        { schoolId: defaultSchool.id, name: "Computer Fee", sortOrder: 6 },
-        { schoolId: defaultSchool.id, name: "Library Fee", sortOrder: 7 },
-        { schoolId: defaultSchool.id, name: "Sports Fee", sortOrder: 8 },
-        { schoolId: defaultSchool.id, name: "Other Fee", sortOrder: 9 },
-      ],
-    });
-  }
-
-  // Backfill legacy unassigned school users to the default school so login works cleanly
-  await db.user.updateMany({
-    where: { schoolId: null, role: { not: "CREATOR" }, deletedAt: null },
-    data: { schoolId: defaultSchool.id },
-  });
 
 }
 
@@ -535,7 +481,7 @@ async function installSnapshot(live: string, staged: string, scope?: Scope) {
         const columns = model.fields.filter(f => f.kind !== 'object').map(f => '"' + f.name + '"').join(', ');
         await tx.$executeRawUnsafe(
           `INSERT INTO main."${model.name}" (${columns}) SELECT ${columns} FROM snapshot."${model.name}"` +
-            (filter ? ' WHERE ' + filter : ''), ...params
+          (filter ? ' WHERE ' + filter : ''), ...params
         );
       }
       if (scope?.exporting) {

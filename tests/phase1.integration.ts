@@ -5,7 +5,8 @@ import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { getTemplatePath, getPrismaClient, disconnectDatabase, initializeDatabase } from '../server/database/client';
-import { login, setupAccounts, needsSetup, validateSession } from '../server/services/auth.service';
+import { login, setupAccounts, needsSetup, hasSchools, validateSession } from '../server/services/auth.service';
+import { createSchool } from '../server/services/creator.service';
 import { recordPayment, recordAdmissionFeePayments, cancelPayment } from '../server/services/fee.service';
 import { getAttendanceForClass, saveAttendance } from '../server/services/attendance.service';
 import { createBackup, createJsonBackup, restoreBackup, getUploadsPath, getStorageInfo } from '../server/services/file.service';
@@ -26,23 +27,45 @@ test('offline installation and school boundaries', async t => {
     await disconnectDatabase();
     fs.rmSync(root, { recursive: true, force: true });
   });
-  await t.test('empty template, one-time setup and required password changes', async () => {
+  await t.test('pre-seeded creator login, disabled end-user setup and required password changes', async () => {
     for (const model of Prisma.dmmf.datamodel.models) {
       const rows = await db.$queryRawUnsafe<any[]>('SELECT 1 FROM "' + model.name + '" LIMIT 1');
       assert.equal(rows.length, 0, model.name);
     }
     await initializeDatabase();
-    assert.equal(await needsSetup(), true);
-    await assert.rejects(setupAccounts('admin123', 'Creator@2026!'));
-    await assert.rejects(setupAccounts('Identical!12', 'Identical!12'));
-    await setupAccounts('Admin!Test812', 'Owner!Test921');
-    await assert.rejects(setupAccounts('Other!Test812', 'Other!Test921'));
+    // Fresh install has no schools and never exposes end-user account setup
+    assert.equal(await needsSetup(), false);
+    assert.equal(await hasSchools(), false);
+    await assert.rejects(setupAccounts('Admin!Test812', 'Owner!Test921'), /disabled/i);
+
+    // Pre-seeded developer Creator account logs in directly (stored bcrypt-hashed)
+    const creatorRec = await db.creatorAccount.findFirstOrThrow();
+    assert.notEqual(creatorRec.passwordHash, 'creator');
+    const creatorSession = await login('creator', 'creator');
+    assert.equal(creatorSession.user.role, 'CREATOR');
+
+    // Creator adds the first school and its Super Admin
+    const school = await createSchool({ name: 'CK Career Academy', code: 'CKCA01' }, creatorRec.id);
+    assert.equal(await hasSchools(), true);
+    await db.user.create({
+      data: {
+        schoolId: school.id,
+        username: 'admin',
+        email: 'admin@school.edu',
+        fullName: 'Super Admin',
+        role: 'SUPER_ADMIN',
+        passwordHash: await bcrypt.hash('Admin!Test812', 4),
+        isActive: true,
+      },
+    });
+
     const session = await login('admin', 'Admin!Test812', 'CKCA01');
     await db.user.updateMany({ data: { forcePasswordChange: true } });
     assert.equal(await validateSession(session.token), null);
     await assert.rejects(login('admin', 'Admin!Test812', 'CKCA01'), /PASSWORD_CHANGE_REQUIRED/);
     await login('admin', 'Admin!Test812', 'CKCA01', undefined, 'New!Admin812');
     assert.equal(await validateSession(session.token), null);
+    await db.creatorSession.deleteMany();
     await db.creatorAccount.updateMany({ data: { passwordHash: await bcrypt.hash('Creator@2026!', 4) } });
     await assert.rejects(login('creator', 'Creator@2026!'), /PASSWORD_CHANGE_REQUIRED/);
     assert.equal(await db.creatorSession.count(), 0);

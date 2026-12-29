@@ -265,6 +265,7 @@ declare global {
       invoke: (channel: string, ...args: unknown[]) => Promise<ApiResponse>;
       auth: {
         needsSetup: () => Promise<ApiResponse<boolean>>;
+        hasSchools: () => Promise<ApiResponse<boolean>>;
         setup: (admin: string, creator: string) => Promise<ApiResponse<boolean>>;
         login: (username: string, password: string, schoolCode?: string, replacement?: string) => Promise<ApiResponse<{ user: User; token: string; expiresAt: string; school?: any }>>;
         logout: () => Promise<ApiResponse>;

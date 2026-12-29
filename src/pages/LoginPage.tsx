@@ -25,33 +25,14 @@ export default function LoginPage() {
   const { schoolSettings } = useApp();
   const navigate = useNavigate();
 
-  const [activeTab, setActiveTab] = useState<"school" | "creator">("school");
+  const [activeTab, setActiveTab] = useState<"school" | "creator">("creator");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [setup, setSetup] = useState<boolean | null>(hasSignedIn ? false : null);
+  const [hasSchools, setHasSchools] = useState<boolean | null>(hasSignedIn ? true : null);
   const [changeRequired, setChangeRequired] = useState(false);
   const [replacement, setReplacement] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [showRecovery, setShowRecovery] = useState(false);
-
-  useEffect(() => {
-    if (hasSignedIn) return;
-    // During a dev reload the renderer may be newer than the running Electron main process.
-    if (!window.api?.auth?.needsSetup) {
-      setSetup(false);
-      return;
-    }
-    let active = true;
-    apiCall(() => window.api.auth.needsSetup()).then(required => {
-      if (active) setSetup(required);
-    }).catch(err => {
-      if (!active) return;
-      const message = err instanceof Error ? err.message : "Could not check account setup";
-      if (!message.includes("No handler registered for 'auth:needsSetup'")) showError(message);
-      setSetup(false);
-    });
-    return () => { active = false; };
-  }, [hasSignedIn]);
 
   const {
     register,
@@ -62,10 +43,39 @@ export default function LoginPage() {
     resolver: zodResolver(loginSchema),
     defaultValues: {
       schoolCode: "CKCA01",
-      username: "",
+      username: "creator",
       password: "",
     },
   });
+
+  useEffect(() => {
+    if (hasSignedIn) return;
+    if (!window.api?.auth?.hasSchools) {
+      setHasSchools(true);
+      setActiveTab("school");
+      setValue("username", "");
+      return;
+    }
+    let active = true;
+    apiCall(() => window.api.auth.hasSchools()).then(exists => {
+      if (!active) return;
+      const present = Boolean(exists);
+      setHasSchools(present);
+      if (present) {
+        setActiveTab("school");
+        setValue("username", "");
+      } else {
+        setActiveTab("creator");
+        setValue("username", "creator");
+      }
+    }).catch(() => {
+      if (!active) return;
+      setHasSchools(false);
+      setActiveTab("creator");
+      setValue("username", "creator");
+    });
+    return () => { active = false; };
+  }, [hasSignedIn, setValue]);
 
   const handleTabSwitch = (tab: "school" | "creator") => {
     setActiveTab(tab);
@@ -102,8 +112,7 @@ export default function LoginPage() {
     }
   };
 
-  if (setup === null) return <div className="p-8 text-ink-muted">Checking local accounts…</div>;
-  if (setup) return <FirstRun onReady={() => setSetup(false)} />;
+  if (hasSchools === null) return <div className="p-8 text-ink-muted">Loading portal…</div>;
   if (showRecovery) {
     return (
       <RecoveryReset
@@ -194,35 +203,42 @@ export default function LoginPage() {
           </div>
 
           <div className="card p-8 shadow-modal">
-            {/* Tab switch between School Staff & Creator */}
-            <div className="flex rounded-xl bg-surface-muted p-1 mb-6 border border-subtle">
-              <button
-                type="button"
-                onClick={() => handleTabSwitch("school")}
-                className={cn(
-                  "flex-1 py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-all",
-                  activeTab === "school"
-                    ? "bg-surface text-primary shadow-sm"
-                    : "text-ink-muted hover:text-ink"
-                )}
-              >
-                <School className="w-3.5 h-3.5" />
-                <span>School Staff</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTabSwitch("creator")}
-                className={cn(
-                  "flex-1 py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-all",
-                  activeTab === "creator"
-                    ? "bg-amber-500 text-slate-950 font-bold shadow-sm"
-                    : "text-ink-muted hover:text-amber-500"
-                )}
-              >
-                <Crown className="w-3.5 h-3.5" />
-                <span>Creator Portal</span>
-              </button>
-            </div>
+            {/* Show School Staff tab only after Creator adds at least one school */}
+            {hasSchools ? (
+              <div className="flex rounded-xl bg-surface-muted p-1 mb-6 border border-subtle">
+                <button
+                  type="button"
+                  onClick={() => handleTabSwitch("school")}
+                  className={cn(
+                    "flex-1 py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-all",
+                    activeTab === "school"
+                      ? "bg-surface text-primary shadow-sm"
+                      : "text-ink-muted hover:text-ink"
+                  )}
+                >
+                  <School className="w-3.5 h-3.5" />
+                  <span>School Staff</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleTabSwitch("creator")}
+                  className={cn(
+                    "flex-1 py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-all",
+                    activeTab === "creator"
+                      ? "bg-amber-500 text-slate-950 font-bold shadow-sm"
+                      : "text-ink-muted hover:text-amber-500"
+                  )}
+                >
+                  <Crown className="w-3.5 h-3.5" />
+                  <span>Creator Portal</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 mb-6 text-xs text-amber-600 dark:text-amber-300 font-medium">
+                <Crown className="w-4 h-4 flex-shrink-0" />
+                <span>Creator Portal — Sign in to add your first school and issue school credentials.</span>
+              </div>
+            )}
 
             <div className="mb-6">
               <h2 className="text-2xl font-bold text-ink">
@@ -304,43 +320,6 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
-  );
-}
-
-function FirstRun({ onReady }: { onReady: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const { success, error } = useToast();
-  return (
-    <main className="min-h-screen grid place-items-center p-6 bg-canvas">
-      <form className="card w-full max-w-lg p-8 space-y-4" onSubmit={async event => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        if (data.get("admin") !== data.get("adminConfirm") || data.get("creator") !== data.get("creatorConfirm")) {
-          error("Passwords do not match. Check both confirmations.");
-          return;
-        }
-        setBusy(true);
-        try {
-          await apiCall(() => window.api.auth.setup(String(data.get("admin")), String(data.get("creator"))));
-          success("Accounts ready. Sign in as admin with school code CKCA01.");
-          onReady();
-        } catch (err) {
-          error(err instanceof Error ? err.message : "Account setup failed");
-          setBusy(false);
-        }
-      }}>
-        <h1 className="text-2xl font-bold text-ink">Set up offline accounts</h1>
-        <p className="text-sm text-ink-muted">Choose two different passwords with at least 10 characters each. Store them safely. Only the system owner should know the Creator password.</p>
-        {["admin", "creator"].map(name => (
-          <fieldset key={name} className="space-y-3">
-            <legend className="font-semibold text-ink">{name === "admin" ? "School admin · CKCA01" : "System owner"} · {name}</legend>
-            <Input label="Password" id={name} name={name} required minLength={10} type="password" autoComplete="new-password" />
-            <Input label="Confirm password" id={name + "Confirm"} name={name + "Confirm"} required type="password" autoComplete="new-password" />
-          </fieldset>
-        ))}
-        <Button type="submit" loading={busy} className="w-full">Create offline accounts</Button>
-      </form>
-    </main>
   );
 }
 

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { setupAccounts } from '../server/services/auth.service';
-import { TEST_ADMIN, TEST_CREATOR } from './helpers/electronHarness';
+import { hashPassword } from '../server/services/auth.service';
+import { createSchool } from '../server/services/creator.service';
+import { TEST_ADMIN } from './helpers/electronHarness';
 import { getTemplatePath } from '../server/database/client';
 import { initializeDatabase, getPrismaClient, disconnectDatabase } from '../server/database/client';
 import { recordPayment, cancelPayment, getPayments, getFeeReports } from '../server/services/fee.service';
@@ -25,11 +26,22 @@ test('payment reversal and recovery on an isolated SQLite database', async t => 
     fs.rmSync(root, { recursive: true, force: true });
   });
   await initializeDatabase();
-  await setupAccounts(TEST_ADMIN, TEST_CREATOR);
   const db = getPrismaClient();
-  await db.$queryRawUnsafe('PRAGMA journal_mode=WAL');
+  const creator = await getPrismaClient().creatorAccount.findFirstOrThrow();
+  await createSchool({ name: 'CK Career Academy', code: 'CKCA01' }, creator.id);
   const { id: schoolId } = await db.school.findFirstOrThrow();
-  const { id: collectedById } = await db.user.findFirstOrThrow();
+  const { id: collectedById } = await db.user.create({
+    data: {
+      schoolId,
+      username: 'admin',
+      email: 'admin@school.edu',
+      fullName: 'Super Admin',
+      role: 'SUPER_ADMIN',
+      passwordHash: await hashPassword(TEST_ADMIN),
+      isActive: true,
+    },
+  });
+  await db.$queryRawUnsafe('PRAGMA journal_mode=WAL');
   const photoPath = path.join(getUploadsPath(), 'sample.png');
   fs.writeFileSync(photoPath, 'original');
   const student = await db.student.create({ data: {
@@ -85,12 +97,11 @@ test('payment reversal and recovery on an isolated SQLite database', async t => 
     assert.equal(fs.readFileSync(restored.photoPath!, 'utf8'), 'original');
     assert.equal(fs.readFileSync(photoPath, 'utf8'), 'newer');
   }
-  const creator = await getPrismaClient().creatorAccount.findFirstOrThrow();
   const snapshot = await createCreatorBackup('integration', creator.id);
   await cancelPayment(second.id, collectedById, schoolId);
   await assert.rejects(restoreCreatorBackup(snapshot.backupPath, 'wrong', creator.id), /Invalid Creator password/);
   assert.equal(await paid(), 0);
-  const result = await restoreCreatorBackup(snapshot.backupPath, TEST_CREATOR, creator.id);
+  const result = await restoreCreatorBackup(snapshot.backupPath, 'creator', creator.id);
   assert.ok(fs.existsSync(result.safetyBackupPath));
   assert.equal(await paid(), 4000);
   await getPrismaClient().schoolSetting.updateMany({ data: { autoBackupEnabled: true } });

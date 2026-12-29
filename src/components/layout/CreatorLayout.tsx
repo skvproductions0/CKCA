@@ -49,8 +49,8 @@ export function CreatorLayout() {
     try {
       await enterSchool('default');
       navigate('/dashboard');
-    } catch (e) {
-      console.error(e);
+    } catch {
+      navigate('/creator/schools');
     }
   };
 

@@ -5,6 +5,7 @@ const api = {
 
   auth: {
     needsSetup: () => ipcRenderer.invoke('auth:needsSetup'),
+    hasSchools: () => ipcRenderer.invoke('auth:hasSchools'),
     setup: (admin: string, creator: string) => ipcRenderer.invoke('auth:setup', admin, creator),
     login: (username: string, password: string, schoolCode?: string, replacement?: string) =>
       ipcRenderer.invoke('auth:login', username, password, schoolCode, replacement),

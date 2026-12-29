@@ -95,9 +95,15 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return bcrypt.compare(password, hash);
 }
 
-export async function needsSetup(db: Pick<ReturnType<typeof getPrismaClient>, 'user' | 'creatorAccount' | 'school'> = getPrismaClient()) {
-  return (await db.user.count()) === 0 && (await db.creatorAccount.count()) === 0 &&
-    (await db.school.count()) === 1;
+export async function needsSetup() {
+  // End-user account setup is disabled: the developer Creator account is pre-seeded,
+  // and schools + school admins are created exclusively inside the Creator Portal.
+  return false;
+}
+
+export async function hasSchools(): Promise<boolean> {
+  const db = getPrismaClient();
+  return (await db.school.count({ where: { deletedAt: null } })) > 0;
 }
 
 function validateInitialPassword(value: string) {
@@ -105,26 +111,8 @@ function validateInitialPassword(value: string) {
   if (value.trim().length < 10) throw new Error('Use at least 10 characters for the new password.');
 }
 
-export async function setupAccounts(admin: string, creator: string) {
-  const db = getPrismaClient();
-  if (!await needsSetup(db)) throw new Error('This installation is already configured.');
-  validateInitialPassword(admin);
-  validateInitialPassword(creator);
-  if (admin === creator) throw new Error('Choose different passwords for Admin and Creator.');
-  const [adminHash, creatorHash] = await Promise.all([hashPassword(admin), hashPassword(creator)]);
-  await db.$transaction(async tx => {
-    if (!await needsSetup(tx)) throw new Error('This installation is already configured.');
-    const school = await tx.school.findFirstOrThrow({ where: { deletedAt: null } });
-    await tx.user.create({ data: {
-      schoolId: school.id, username: 'admin', email: 'admin@school.edu', fullName: 'Super Admin',
-      role: 'SUPER_ADMIN', passwordHash: adminHash, isActive: true,
-    } });
-    await tx.creatorAccount.create({ data: {
-      username: 'creator', email: 'creator@ckcareeracademy.com', fullName: 'System Creator & Owner',
-      passwordHash: creatorHash, isActive: true,
-    } });
-  });
-  return true;
+export async function setupAccounts(_admin: string, _creator: string) {
+  throw new Error('Offline account setup is disabled. Sign in to the Creator Portal to add schools.');
 }
 
 // Called only after verifying the current credentials. A valid session is

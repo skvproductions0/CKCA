@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ExcelJS from 'exceljs';
 import { getTemplatePath, getPrismaClient, disconnectDatabase, initializeDatabase } from '../server/database/client';
-import { setupAccounts } from '../server/services/auth.service';
+import { hashPassword } from '../server/services/auth.service';
+import { createSchool } from '../server/services/creator.service';
 import { flushPendingLocalDataSync } from '../server/services/localDataSync.service';
 import {
   generateVendorKeyPair,
@@ -47,12 +48,21 @@ test('Phase 3 commercial features end-to-end verification', async (t) => {
   });
 
   await initializeDatabase();
-  await setupAccounts(ADMIN_PASS, CREATOR_PASS);
   const db = getPrismaClient();
-  const schoolA = await db.school.findFirstOrThrow();
-  const schoolB = await db.school.create({ data: { name: 'Second Campus', code: 'CMP02' } });
-  const adminA = await db.user.findFirstOrThrow();
   const creator = await db.creatorAccount.findFirstOrThrow();
+  const schoolA = await createSchool({ name: 'First Campus', code: 'CKCA01' }, creator.id);
+  const schoolB = await db.school.create({ data: { name: 'Second Campus', code: 'CMP02' } });
+  const adminA = await db.user.create({
+    data: {
+      schoolId: schoolA.id,
+      username: 'admin',
+      email: 'admin@school.edu',
+      fullName: 'Super Admin',
+      role: 'SUPER_ADMIN',
+      passwordHash: await hashPassword(ADMIN_PASS),
+      isActive: true,
+    },
+  });
 
   await db.student.create({
     data: {
